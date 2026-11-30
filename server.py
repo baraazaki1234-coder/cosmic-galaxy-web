@@ -78,6 +78,26 @@ async def get_session(request: Request):
     return record
 
 async def get_user_guilds(session):
+    if session.get("token_expires", 0) <= int(time.time()) + 60:
+        refresh_token = session.get("refresh_token")
+        if not refresh_token:
+            raise HTTPException(401, "Discord session expired; sign in again")
+        async with httpx.AsyncClient(timeout=20) as client:
+            refresh_response = await client.post(
+                "https://discord.com/api/v10/oauth2/token",
+                data={"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, "grant_type": "refresh_token", "refresh_token": refresh_token},
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+        if refresh_response.status_code != 200:
+            raise HTTPException(401, "Discord session expired; sign in again")
+        refreshed = refresh_response.json()
+        session["access_token"] = refreshed["access_token"]
+        session["refresh_token"] = refreshed.get("refresh_token", refresh_token)
+        session["token_expires"] = int(time.time()) + int(refreshed.get("expires_in", 3600))
+        await db["dashboard_sessions"].update_one(
+            {"_id": session["_id"]},
+            {"$set": {"access_token": session["access_token"], "refresh_token": session["refresh_token"], "token_expires": session["token_expires"]}},
+        )
     async with httpx.AsyncClient(timeout=15) as client:
         response = await client.get("https://discord.com/api/v10/users/@me/guilds", headers={"Authorization": f"Bearer {session['access_token']}"})
     if response.status_code != 200:
@@ -122,7 +142,7 @@ async def discord_callback(request: Request, code: str = "", state: str = "", er
     if not code or not state or not expected or not secrets.compare_digest(state, expected):
         raise HTTPException(400, "Invalid OAuth state")
     async with httpx.AsyncClient(timeout=20) as client:
-        token_response = await client.post("https://discord.com/api/v10/oauth2/token", data={"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, "grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT_URI}, headers={"Content-Type": "application/x-www-form-urlencoded"}, auth=(CLIENT_ID, CLIENT_SECRET))
+        token_response = await client.post("https://discord.com/api/v10/oauth2/token", data={"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, "grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT_URI}, headers={"Content-Type": "application/x-www-form-urlencoded"})
         if token_response.status_code != 200:
             raise HTTPException(502, "Discord OAuth token exchange failed")
         token = token_response.json()
