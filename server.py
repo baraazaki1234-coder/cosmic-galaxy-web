@@ -227,7 +227,8 @@ async def guild_invite(request: Request, guild_id: str):
         raise HTTPException(403, "You need Manage Server or Administrator permission")
     if guild["bot_present"]:
         raise HTTPException(409, "Cosmic Galaxy is already in this server")
-    permissions = "1099511753814"
+    # Least-privilege baseline for core moderation, tickets, autorole, and slash commands; no Administrator permission.
+    permissions = str(1099511753814 + 268435456 + 2147483648)
     install_state = "install:" + guild_id + ":" + secrets.token_urlsafe(24)
     params = {
         "client_id": CLIENT_ID,
