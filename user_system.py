@@ -43,7 +43,7 @@ def clean(d):
 async def profile(request:Request):
  uid,u=await user(request); d=clean(await account(uid))
  avatar=("https://cdn.discordapp.com/avatars/"+uid+"/"+str(u["avatar"])+".png?size=128") if u.get("avatar") else None
- return {"user":{"id":uid,"username":u.get("username","Discord User"),"global_name":u.get("global_name") or u.get("username","Discord User"),"avatar":avatar},"account":d,"themes":THEMES,"daily_reward":100,"daily_cooldown":86400,"server_time":int(time.time())}
+ return {"user":{"id":uid,"username":u.get("username","Discord User"),"global_name":u.get("global_name") or u.get("username","Discord User"),"avatar":avatar},"account":d,"themes":THEMES,"daily_reward":"50–200","daily_cooldown":86400,"server_time":int(time.time())}
 @router.patch("/profile")
 async def edit_profile(request:Request,payload:dict):
  origin(request); uid,_=await user(request); updates={}
