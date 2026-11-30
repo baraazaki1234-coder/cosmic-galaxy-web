@@ -1,4 +1,4 @@
-import os, re, time
+import os, re, time, secrets
 from urllib.parse import urlparse
 from fastapi import APIRouter, HTTPException, Request
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -65,12 +65,12 @@ async def edit_profile(request:Request,payload:dict):
  return {"ok":True,"account":clean(await db["user_accounts"].find_one({"_id":uid}))}
 @router.post("/daily")
 async def daily(request:Request):
- origin(request); uid,_=await user(request); now=int(time.time()); await account(uid)
- d=await db["user_accounts"].find_one_and_update({"_id":uid,"$or":[{"daily_last_claim":{"$exists":False}},{"daily_last_claim":{"$lte":now-86400}}]},{"$inc":{"credits":100},"$set":{"daily_last_claim":now,"updated_at":now}},return_document=ReturnDocument.AFTER)
+ origin(request); uid,_=await user(request); now=int(time.time()); reward=secrets.randbelow(151)+50; await account(uid)
+ d=await db["user_accounts"].find_one_and_update({"_id":uid,"$or":[{"daily_last_claim":{"$exists":False}},{"daily_last_claim":{"$lte":now-86400}}]},{"$inc":{"credits":reward},"$set":{"daily_last_claim":now,"updated_at":now}},return_document=ReturnDocument.AFTER)
  if d is None:
   old=await db["user_accounts"].find_one({"_id":uid},{"daily_last_claim":1}); last=int((old or {}).get("daily_last_claim",now))
   return {"ok":False,"claimed":False,"remaining":max(1,86400-(now-last)),"account":clean(await db["user_accounts"].find_one({"_id":uid}))}
- return {"ok":True,"claimed":True,"reward":100,"account":clean(d)}
+ return {"ok":True,"claimed":True,"reward":reward,"account":clean(d)}
 @router.get("/shop")
 async def shop(request:Request):
  uid,_=await user(request); return {"themes":THEMES,"account":clean(await account(uid))}
