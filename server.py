@@ -39,6 +39,7 @@ DEFAULT_CONFIG = {
 
 class ConfigPayload(BaseModel):
     config: dict[str, Any] = Field(...)
+    managed_sections: list[str] = Field(default_factory=list)
 
 def merge_defaults(value: dict[str, Any]) -> dict[str, Any]:
     result = {k: (v.copy() if isinstance(v, dict) else v) for k, v in DEFAULT_CONFIG.items()}
@@ -179,7 +180,7 @@ async def logout(request: Request):
 async def get_config(request: Request, guild_id: str):
     await require_guild_access(request, guild_id)
     doc = await db["dashboard_configs"].find_one({"_id": guild_id})
-    return {"config": merge_defaults(doc.get("config", {}) if doc else {})}
+    return {"config": merge_defaults(doc.get("config", {}) if doc else {}), "managed_sections": doc.get("managed_sections", []) if doc else []}
 
 @app.put("/api/guilds/{guild_id}/config")
 async def put_config(request: Request, guild_id: str, payload: ConfigPayload):
@@ -188,7 +189,8 @@ async def put_config(request: Request, guild_id: str, payload: ConfigPayload):
         raise HTTPException(403, "Origin check failed")
     session, guild = await require_guild_access(request, guild_id)
     config = validate_config(payload.config)
-    await db["dashboard_configs"].update_one({"_id": guild_id}, {"$set": {"config": config, "updated_at": int(time.time()), "updated_by": session["user"]["id"]}}, upsert=True)
+    managed_sections = [s for s in payload.managed_sections if s in DEFAULT_CONFIG]
+    await db["dashboard_configs"].update_one({"_id": guild_id}, {"$set": {"config": config, "managed_sections": managed_sections, "updated_at": int(time.time()), "updated_by": session["user"]["id"]}}, upsert=True)
     return {"ok": True, "config": config}
 
 @app.get("/api/health")
