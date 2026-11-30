@@ -24,10 +24,13 @@ The bot repository now publishes its guild list to `cosmic_galaxy.dashboard_meta
 
 Supported live controls in this first integration:
 - Welcome and leave messages (channel ID and message).
+- Welcome embed color and title.
 - Ticket category and staff role.
-- Prefix command disables and aliases.
+- Prefix command disables and aliases (slash commands are not disabled by this switch).
+- Moderation log channel.
+- Anti-link filter and a simple anti-spam filter (6 messages within 6 seconds); administrators and members with Manage Messages bypass these filters.
 
-Appearance is saved and previewed in the dashboard; additional bot message styling and moderation controls need further integration before they affect every existing bot embed/feature. Slash-command disabling is not yet supported by the current dashboard command switch.
+The dashboard accent color and the separate welcome preview text are currently visual-only. The message sent by the bot is configured in the Welcome section. More granular moderation controls and slash-command management can be added in later stages.
 
 ## Security notes
 - Keep `MONGO_URI` and `DISCORD_CLIENT_SECRET` only in Render environment variables; never put them in HTML/JavaScript or commit them.
