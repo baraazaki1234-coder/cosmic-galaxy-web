@@ -203,7 +203,7 @@ async def guild_invite(request: Request, guild_id: str):
         raise HTTPException(403, "You need Manage Server or Administrator permission")
     if guild["bot_present"]:
         raise HTTPException(409, "Cosmic Galaxy is already in this server")
-    permissions = "8"
+    permissions = "1099511753814"
     params = {
         "client_id": CLIENT_ID,
         "scope": "bot applications.commands",
