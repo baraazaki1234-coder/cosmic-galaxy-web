@@ -6,13 +6,13 @@
 <title>Cosmic Galaxy — لوحة التحكم</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="dashboard.css?v=20261130-linkcode">
+<link rel="stylesheet" href="dashboard.css?v=20261130-oauthfix">
 </head>
 <body>
 <div class="space-bg"></div>
 <header class="topbar">
 <a class="brand" href="index.html"><img src="bot-avatar.png" alt=""><span>Cosmic <b>Galaxy</b></span></a>
-<div class="top-actions"><a class="back-link" href="index.html">العودة للموقع</a><button id="loginBtn" class="login-btn">تسجيل الدخول بـ Discord <span>↗</span></button></div>
+<div class="top-actions"><a class="back-link" href="index.html">العودة للموقع</a><a id="loginBtn" class="login-btn" href="/api/auth/discord" style="display:inline-block;text-decoration:none">تسجيل الدخول بـ Discord <span>↗</span></a></div>
 </header>
 <main class="shell">
 <section class="intro">
@@ -38,8 +38,8 @@
 <div id="pageContent"></div>
 </section>
 </section>
-<section id="loginPanel" class="login-panel hidden"><div class="login-symbol">✦</div><h2>ابدأ بإدارة مجرتك</h2><p>سجّل الدخول بحساب Discord، وسنعرض السيرفرات التي تملك صلاحية إدارتها والبوت موجود فيها.</p><button class="login-btn large" id="loginBtn2">المتابعة باستخدام Discord <span>↗</span></button><small>لن نطلب كلمة مرور Discord. تسجيل الدخول يتم عبر Discord OAuth2.</small></section>
+<section id="loginPanel" class="login-panel hidden"><div class="login-symbol">✦</div><h2>ابدأ بإدارة مجرتك</h2><p>سجّل الدخول بحساب Discord، وسنعرض السيرفرات التي تملك صلاحية إدارتها والبوت موجود فيها.</p><a class="login-btn large" id="loginBtn2" href="/api/auth/discord" style="display:inline-block;text-decoration:none">المتابعة باستخدام Discord <span>↗</span></a><small>لن نطلب كلمة مرور Discord. تسجيل الدخول يتم عبر Discord OAuth2.</small></section>
 </main>
 <footer>© 2026 Cosmic Galaxy <span>•</span> لوحة إدارة السيرفر</footer>
-<script src="dashboard.js?v=20261130-linkcode"></script>
+<script src="dashboard.js?v=20261130-oauthfix"></script>
 </body></html>
