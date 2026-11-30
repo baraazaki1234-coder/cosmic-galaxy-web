@@ -17,6 +17,7 @@ MONGO_URI = os.getenv("MONGO_URI", "")
 CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "")
 BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
+ADMIN_DISCORD_IDS = {value.strip() for value in os.getenv("ADMIN_DISCORD_IDS", "").split(",") if value.strip().isdigit()}
 REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI", "")
 SESSION_COOKIE = "cg_dashboard_session"
 STATE_COOKIE = "cg_oauth_state"
@@ -359,6 +360,52 @@ async def put_config(request: Request, guild_id: str, payload: ConfigPayload):
 async def health():
     await db.command("ping")
     return {"ok": True}
+
+async def require_admin(request: Request):
+    session = await get_session(request)
+    if not session:
+        raise HTTPException(401, "Please sign in with Discord")
+    user_id = str(session.get("user", {}).get("id", ""))
+    if not ADMIN_DISCORD_IDS:
+        raise HTTPException(503, "Admin access is not configured")
+    if user_id not in ADMIN_DISCORD_IDS:
+        raise HTTPException(403, "Admin access denied")
+    return session
+
+@app.get("/api/admin/overview")
+async def admin_overview(request: Request):
+    session = await require_admin(request)
+    await db.command("ping")
+    known_doc, blacklist_doc, premium_users_doc, premium_servers_doc = await asyncio.gather(
+        db["kv_store"].find_one({"_id": "known_users"}),
+        db["kv_store"].find_one({"_id": "blacklist"}),
+        db["kv_store"].find_one({"_id": "premium_users"}),
+        db["kv_store"].find_one({"_id": "premium_servers"}),
+    )
+    known = known_doc.get("data", {}) if known_doc and isinstance(known_doc.get("data"), dict) else {}
+    blacklist = blacklist_doc.get("data", {}) if blacklist_doc and isinstance(blacklist_doc.get("data"), dict) else {}
+    premium_users = premium_users_doc.get("data", {}) if premium_users_doc and isinstance(premium_users_doc.get("data"), dict) else {}
+    premium_servers = premium_servers_doc.get("data", {}) if premium_servers_doc and isinstance(premium_servers_doc.get("data"), dict) else {}
+    links = await db["dashboard_links"].find({}, {"_id": 1}).to_list(length=1000)
+    recent_users = sorted(
+        [{"id": str(uid), "name": str(info.get("name", "Unknown"))[:100],
+          "last_seen": int(info.get("last_seen", 0)), "banned": str(uid) in blacklist}
+         for uid, info in known.items() if isinstance(info, dict)],
+        key=lambda item: item["last_seen"], reverse=True
+    )[:100]
+    server_ids = [str(doc.get("_id", "")) for doc in links if doc.get("_id")]
+    return {
+        "admin": {"id": str(session["user"]["id"]), "name": str(session["user"].get("global_name") or session["user"].get("username") or "Admin")},
+        "stats": {
+            "known_users": len(known), "banned_users": len(blacklist),
+            "premium_users": len(premium_users), "premium_servers": len(premium_servers),
+            "linked_servers": len(server_ids),
+            "configured_servers": await db["dashboard_configs"].count_documents({}),
+            "moderation_cases": await db["moderation_cases"].count_documents({}),
+        },
+        "users": recent_users,
+        "servers": [{"id": sid} for sid in server_ids[:100]],
+    }
 
 
 @app.middleware("http")
