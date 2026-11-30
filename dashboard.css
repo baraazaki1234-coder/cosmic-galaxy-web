@@ -85,3 +85,8 @@ footer{color:#747e96}
 .link-code-value{display:block;margin:14px 0 6px;font-size:clamp(1.8rem,8vw,2.5rem);letter-spacing:.16em;color:#d8ccff;text-align:center;font-variant-numeric:tabular-nums}
 .link-code-command{padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.22);overflow-wrap:anywhere;text-align:center}
 .link-code-panel small{display:block;color:var(--muted,#b9b2c9);line-height:1.6;margin-top:8px}
+
+
+/* Prevent pointer/touch focus from leaving the browser-default blue box; keep a clear keyboard focus ring. */
+:focus:not(:focus-visible){outline:none!important;box-shadow:none!important}
+@media(hover:none){button:focus,a:focus,input:focus,select:focus,textarea:focus{outline:none!important;box-shadow:none!important}}
