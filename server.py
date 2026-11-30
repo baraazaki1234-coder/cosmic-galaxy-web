@@ -37,6 +37,7 @@ DEFAULT_CONFIG = {
     "welcome": {"enabled": False, "channel_id": "", "message": "أهلًا {user} في {server}!"},
     "leave": {"enabled": False, "channel_id": "", "message": "مع السلامة يا {user}."},
     "tickets": {"enabled": False, "category_id": "", "staff_role_id": ""},
+    "roles": {"autorole_id": ""},
     "moderation": {"log_channel_id": "", "anti_spam": False, "anti_link": False},
 }
 
@@ -262,6 +263,41 @@ async def create_link_code(request: Request, guild_id: str):
         "created_at": now, "expires": now + 600, "used": False
     })
     return {"code": code, "command": "!link " + code, "expires_in": 600}
+
+@app.get("/api/guilds/{guild_id}/resources")
+async def guild_resources(request: Request, guild_id: str):
+    await require_guild_access(request, guild_id)
+    if not BOT_TOKEN:
+        raise HTTPException(503, "Bot API token is not configured on the dashboard host")
+    headers = {"Authorization": f"Bot {BOT_TOKEN}"}
+    async with httpx.AsyncClient(timeout=15) as client:
+        roles_response, channels_response, bot_response = await asyncio.gather(
+            client.get(f"https://discord.com/api/v10/guilds/{guild_id}/roles", headers=headers),
+            client.get(f"https://discord.com/api/v10/guilds/{guild_id}/channels", headers=headers),
+            client.get("https://discord.com/api/v10/users/@me", headers=headers),
+        )
+        if any(r.status_code != 200 for r in (roles_response, channels_response, bot_response)):
+            raise HTTPException(502, "Could not load Discord server roles and channels")
+        bot_id = bot_response.json()["id"]
+        member_response = await client.get(f"https://discord.com/api/v10/guilds/{guild_id}/members/{bot_id}", headers=headers)
+        if member_response.status_code != 200:
+            raise HTTPException(502, "Could not read Cosmic Galaxy role hierarchy")
+    roles = roles_response.json()
+    channels = channels_response.json()
+    member = member_response.json()
+    role_by_id = {str(role["id"]): role for role in roles}
+    bot_positions = [role_by_id[rid]["position"] for rid in member.get("roles", []) if rid in role_by_id]
+    bot_top_position = max(bot_positions, default=0)
+    dangerous_permissions = 8 | 32 | 268435456  # Administrator, Manage Guild, Manage Roles
+    safe_roles = [{"id": str(role["id"]), "name": role["name"], "position": role["position"]} for role in roles
+        if str(role["id"]) != guild_id and not role.get("managed", False)
+        and role.get("position", 0) < bot_top_position
+        and not (int(role.get("permissions", "0")) & dangerous_permissions)]
+    safe_roles.sort(key=lambda role: role["position"], reverse=True)
+    channel_list = [{"id": str(channel["id"]), "name": channel["name"], "type": channel["type"], "position": channel.get("position", 0)}
+        for channel in channels if channel.get("type") in (0, 4, 5)]
+    channel_list.sort(key=lambda channel: (channel["type"], channel["position"]))
+    return {"roles": safe_roles, "channels": channel_list}
 
 @app.get("/api/guilds/{guild_id}/config")
 async def get_config(request: Request, guild_id: str):
