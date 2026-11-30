@@ -21,6 +21,7 @@ $("runAdminAction").onclick=async()=>{
  const button=$("runAdminAction"),result=$("adminActionResult");
  const payload={action:$("adminAction").value,id:$("adminTarget").value.trim(),days:$("adminDays").value,reason:$("adminReason").value.trim()};
  if(!/^\d{17,20}$/.test(payload.id)){result.className="admin-error";result.textContent="اكتب Discord ID صحيح من 17 إلى 20 رقمًا.";return;}
+ if(payload.action==="leave_server"&&!confirm("تأكيد إخراج Cosmic Galaxy من السيرفر؟ سيتم فك الربط أيضًا.")){return;}
  button.disabled=true;result.textContent="جارٍ تنفيذ الإجراء...";
  try{const r=await fetch("/api/admin/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.detail||"فشل تنفيذ الإجراء");result.className="";result.textContent="تم تنفيذ الإجراء وحفظه. سيحدّث البوت حالته خلال نحو 30 ثانية بعد نشر تحديث المزامنة.";await loadAdmin();}
  catch(e){result.className="admin-error";result.textContent=e.message;}
