@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080912"><meta name="color-scheme" content="dark">
+<title>Cosmic Galaxy — الإدارة الخاصة</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="dashboard.css?v=20261130-admin1">
+<style>
+.admin-shell{max-width:1200px;margin:32px auto;padding:0 20px}.admin-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:24px}.admin-head h1{margin:6px 0}.admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}.admin-stat{padding:20px;border:1px solid rgba(255,255,255,.1);border-radius:16px;background:rgba(16,18,34,.75)}.admin-stat small{opacity:.7;display:block}.admin-stat strong{display:block;font-size:1.8rem;margin-top:8px}.admin-panel{margin-top:18px;padding:20px;border:1px solid rgba(255,255,255,.1);border-radius:16px;background:rgba(16,18,34,.75)}.admin-table-wrap{overflow:auto}.admin-table{width:100%;border-collapse:collapse;min-width:540px}.admin-table th,.admin-table td{text-align:right;padding:12px;border-bottom:1px solid rgba(255,255,255,.08);font-size:.92rem}.admin-table th{opacity:.7}.admin-muted{opacity:.65}.admin-tag{display:inline-block;border-radius:20px;padding:3px 9px;background:rgba(154,124,255,.16)}.admin-error{color:#ff9baf}.admin-login{max-width:520px;margin:60px auto;padding:28px;text-align:center;border:1px solid rgba(255,255,255,.1);border-radius:20px;background:rgba(16,18,34,.8)}
+</style>
+</head>
+<body>
+<div class="space-bg"></div>
+<header class="topbar"><a class="brand" href="index.html"><img src="bot-avatar.png" alt=""><span>Cosmic <b>Galaxy</b></span></a><div class="top-actions"><a class="back-link" href="dashboard.html">لوحة المستخدم</a><a class="back-link" href="index.html">الموقع</a></div></header>
+<main class="admin-shell">
+<div class="admin-head"><div><span class="eyebrow">PRIVATE CONTROL / ROOT</span><h1>لوحة الإدارة الخاصة</h1><p class="admin-muted">وصول إداري محمي من الخادم.</p></div><button id="refreshAdmin" class="save-btn">تحديث البيانات</button></div>
+<div id="adminNotice" class="notice" role="status">جارٍ التحقق من صلاحية الإدارة...</div>
+<section id="adminApp" hidden>
+<div id="adminStats" class="admin-grid"></div>
+<section class="admin-panel"><h2>المستخدمون المسجلون</h2><p class="admin-muted">آخر نشاط محفوظ لدى البوت — عرض أول 100 مستخدم.</p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>المستخدم</th><th>Discord ID</th><th>آخر نشاط</th><th>الحالة</th></tr></thead><tbody id="adminUsers"></tbody></table></div></section>
+<section class="admin-panel"><h2>السيرفرات المرتبطة</h2><p class="admin-muted">معرّفات السيرفرات المرتبطة بلوحة التحكم.</p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Server ID</th><th>الحالة</th></tr></thead><tbody id="adminServers"></tbody></table></div></section>
+</section>
+<section id="adminLogin" class="admin-login" hidden><h2>دخول الإدارة</h2><p id="adminLoginText">سجّل الدخول بحساب Discord المصرّح له.</p><a class="login-btn large" href="/api/auth/discord" style="display:inline-block;text-decoration:none">تسجيل الدخول بـ Discord ↗</a></section>
+</main>
+<footer>© 2026 Cosmic Galaxy • الإدارة الخاصة</footer>
+<script src="admin.js?v=20261130-admin1"></script>
+</body></html>
