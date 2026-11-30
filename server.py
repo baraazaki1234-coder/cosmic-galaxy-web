@@ -1,0 +1,176 @@
+import os
+import secrets
+import time
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse, JSONResponse
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, Field
+from typing import Any
+
+MONGO_URI = os.getenv("MONGO_URI", "")
+CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "")
+CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "")
+REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI", "")
+SESSION_COOKIE = "cg_dashboard_session"
+STATE_COOKIE = "cg_oauth_state"
+SESSION_TTL = 60 * 60 * 24 * 7
+
+if not MONGO_URI:
+    raise RuntimeError("MONGO_URI is required")
+if not (CLIENT_ID and CLIENT_SECRET and REDIRECT_URI):
+    raise RuntimeError("DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET and DISCORD_REDIRECT_URI are required")
+
+mongo = AsyncIOMotorClient(MONGO_URI)
+db = mongo["cosmic_galaxy"]
+app = FastAPI(title="Cosmic Galaxy Dashboard API", docs_url=None, redoc_url=None)
+
+DEFAULT_CONFIG = {
+    "appearance": {"accent": "#9a7cff", "embed_color": "#8064ff", "welcome_title": "أهلًا بك في مجرتنا 🌌", "welcome_message": "نورت سيرفر {server} يا {user}!"},
+    "commands": {"disabled": [], "aliases": {"help": "h"}},
+    "welcome": {"enabled": False, "channel_id": "", "message": "أهلًا {user} في {server}!"},
+    "leave": {"enabled": False, "channel_id": "", "message": "مع السلامة يا {user}."},
+    "tickets": {"enabled": False, "category_id": "", "staff_role_id": ""},
+    "moderation": {"log_channel_id": "", "anti_spam": False, "anti_link": False},
+}
+
+class ConfigPayload(BaseModel):
+    config: dict[str, Any] = Field(...)
+
+def merge_defaults(value: dict[str, Any]) -> dict[str, Any]:
+    result = {k: (v.copy() if isinstance(v, dict) else v) for k, v in DEFAULT_CONFIG.items()}
+    for section, fields in value.items():
+        if section in result and isinstance(fields, dict):
+            result[section].update(fields)
+    return result
+
+def validate_config(config: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(config, dict) or len(str(config)) > 40000:
+        raise HTTPException(400, "Invalid or oversized configuration")
+    clean = merge_defaults({})
+    for section, fields in config.items():
+        if section not in DEFAULT_CONFIG or not isinstance(fields, dict):
+            continue
+        for key, value in fields.items():
+            if key not in DEFAULT_CONFIG[section]:
+                continue
+            if key in ("enabled", "anti_spam", "anti_link"):
+                if isinstance(value, bool):
+                    clean[section][key] = value
+            elif key == "disabled":
+                if isinstance(value, list) and len(value) <= 300 and all(isinstance(x, str) and len(x) <= 80 for x in value):
+                    clean[section][key] = list(dict.fromkeys(x.strip().lower().lstrip("!") for x in value if x.strip()))
+            elif key == "aliases":
+                if isinstance(value, dict) and len(value) <= 100 and all(isinstance(k, str) and isinstance(v, str) and len(k) <= 40 and len(v) <= 80 for k, v in value.items()):
+                    clean[section][key] = {k.strip().lower().lstrip("!"): v.strip().lower().lstrip("!") for k, v in value.items()}
+            elif isinstance(value, str) and len(value) <= 2000:
+                clean[section][key] = value.strip()
+    return clean
+
+async def get_session(request: Request):
+    sid = request.cookies.get(SESSION_COOKIE)
+    if not sid:
+        return None
+    record = await db["dashboard_sessions"].find_one({"_id": sid, "expires": {"$gt": int(time.time())}})
+    return record
+
+async def get_user_guilds(session):
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.get("https://discord.com/api/v10/users/@me/guilds", headers={"Authorization": f"Bearer {session['access_token']}"})
+    if response.status_code != 200:
+        raise HTTPException(401, "Discord session expired; sign in again")
+    guilds = response.json()
+    managed = []
+    for guild in guilds:
+        perms = int(guild.get("permissions", "0"))
+        if perms & 0x20 or perms & 0x8:
+            managed.append({"id": guild["id"], "name": guild["name"], "icon": guild.get("icon"), "bot_present": False})
+    bot_doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
+    bot_ids = set(bot_doc.get("guild_ids", [])) if bot_doc else set()
+    for guild in managed:
+        guild["bot_present"] = guild["id"] in bot_ids
+    return managed
+
+async def require_guild_access(request: Request, guild_id: str):
+    session = await get_session(request)
+    if not session:
+        raise HTTPException(401, "Please sign in with Discord")
+    guilds = await get_user_guilds(session)
+    guild = next((g for g in guilds if g["id"] == guild_id), None)
+    if not guild:
+        raise HTTPException(403, "You need Manage Server or Administrator permission")
+    if not guild["bot_present"]:
+        raise HTTPException(409, "Cosmic Galaxy is not in this server")
+    return session, guild
+
+@app.get("/api/auth/discord")
+async def discord_login():
+    state = secrets.token_urlsafe(32)
+    params = {"client_id": CLIENT_ID, "redirect_uri": REDIRECT_URI, "response_type": "code", "scope": "identify guilds", "state": state, "prompt": "consent"}
+    response = RedirectResponse("https://discord.com/oauth2/authorize?" + urlencode(params), status_code=302)
+    response.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, secure=True, samesite="lax")
+    return response
+
+@app.get("/api/auth/callback")
+async def discord_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    expected = request.cookies.get(STATE_COOKIE)
+    if error:
+        return RedirectResponse("/dashboard.html?login_error=" + error, status_code=302)
+    if not code or not state or not expected or not secrets.compare_digest(state, expected):
+        raise HTTPException(400, "Invalid OAuth state")
+    async with httpx.AsyncClient(timeout=20) as client:
+        token_response = await client.post("https://discord.com/api/v10/oauth2/token", data={"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, "grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT_URI}, headers={"Content-Type": "application/x-www-form-urlencoded"}, auth=(CLIENT_ID, CLIENT_SECRET))
+        if token_response.status_code != 200:
+            raise HTTPException(502, "Discord OAuth token exchange failed")
+        token = token_response.json()
+        user_response = await client.get("https://discord.com/api/v10/users/@me", headers={"Authorization": f"Bearer {token['access_token']}"})
+        if user_response.status_code != 200:
+            raise HTTPException(502, "Could not read Discord profile")
+        user = user_response.json()
+    sid = secrets.token_urlsafe(40)
+    now = int(time.time())
+    await db["dashboard_sessions"].insert_one({"_id": sid, "user": user, "access_token": token["access_token"], "refresh_token": token.get("refresh_token"), "token_expires": now + int(token.get("expires_in", 3600)), "expires": now + SESSION_TTL})
+    response = RedirectResponse("/dashboard.html", status_code=302)
+    response.delete_cookie(STATE_COOKIE)
+    response.set_cookie(SESSION_COOKIE, sid, max_age=SESSION_TTL, httponly=True, secure=True, samesite="lax")
+    return response
+
+@app.get("/api/me")
+async def me(request: Request):
+    session = await get_session(request)
+    if not session:
+        raise HTTPException(401, "Not signed in")
+    guilds = await get_user_guilds(session)
+    return {"user": {k: session["user"].get(k) for k in ("id", "username", "global_name", "avatar")}, "guilds": guilds}
+
+@app.post("/api/logout")
+async def logout(request: Request):
+    sid = request.cookies.get(SESSION_COOKIE)
+    if sid:
+        await db["dashboard_sessions"].delete_one({"_id": sid})
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(SESSION_COOKIE)
+    return response
+
+@app.get("/api/guilds/{guild_id}/config")
+async def get_config(request: Request, guild_id: str):
+    await require_guild_access(request, guild_id)
+    doc = await db["dashboard_configs"].find_one({"_id": guild_id})
+    return {"config": merge_defaults(doc.get("config", {}) if doc else {})}
+
+@app.put("/api/guilds/{guild_id}/config")
+async def put_config(request: Request, guild_id: str, payload: ConfigPayload):
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/") != str(request.base_url).rstrip("/"):
+        raise HTTPException(403, "Origin check failed")
+    session, guild = await require_guild_access(request, guild_id)
+    config = validate_config(payload.config)
+    await db["dashboard_configs"].update_one({"_id": guild_id}, {"$set": {"config": config, "updated_at": int(time.time()), "updated_by": session["user"]["id"]}}, upsert=True)
+    return {"ok": True, "config": config}
+
+@app.get("/api/health")
+async def health():
+    await db.command("ping")
+    return {"ok": True}
