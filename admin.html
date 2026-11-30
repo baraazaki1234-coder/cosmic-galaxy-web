@@ -17,7 +17,7 @@
 .admin-search{width:100%;margin-bottom:6px;padding:10px 12px;border:1px solid #34344c;border-radius:10px;background:#090b17;color:#fff;font:inherit;outline:none}.admin-search:focus{border-color:#9a7cff}
 .admin-server-name{font-weight:700}.admin-server-meta{display:block;opacity:.65;font-size:.78rem;margin-top:4px;direction:ltr;text-align:right}.admin-server-row{display:flex;align-items:center;gap:12px}.admin-server-avatar{width:38px;height:38px;flex:0 0 38px;border-radius:12px;object-fit:cover;background:#29233f;display:grid;place-items:center}.admin-server-avatar img{width:100%;height:100%;border-radius:12px;object-fit:cover}.admin-action-note{margin-top:10px;opacity:.7;font-size:.88rem}.admin-table tbody tr:hover{background:rgba(154,124,255,.055)}.admin-panel h2{margin-top:0}.admin-panel+.admin-panel{margin-top:20px}
 @media(max-width:600px){.admin-shell{padding:0 13px;margin-top:20px}.admin-panel{padding:15px}.admin-head{align-items:flex-start}.admin-choice{font-size:.92rem}}
-</style>
+.admin-detail{margin:16px 0;padding:22px;border:1px solid #8b78ff55;border-radius:18px;background:linear-gradient(145deg,#171b2d,#101321);box-shadow:0 18px 45px #0004}.admin-detail-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.admin-detail-head h2{margin:0}.admin-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:16px 0}.admin-detail-cell{padding:13px;border-radius:12px;background:#0b1020;border:1px solid #ffffff10;min-width:0}.admin-detail-cell small{display:block;color:#98a2bb;font-size:.75rem;margin-bottom:6px}.admin-detail-cell strong{overflow-wrap:anywhere}.admin-detail-server{display:flex;align-items:center;gap:10px;padding:10px;border-bottom:1px solid #ffffff0d}.admin-detail-server img{width:38px;height:38px;border-radius:12px;object-fit:cover}.admin-detail-server div{min-width:0;flex:1}.admin-detail-server small{display:block;color:#9ba3ba;overflow-wrap:anywhere}.admin-detail-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.admin-detail-note{color:#aab2c8;font-size:.8rem;line-height:1.8}.admin-user-detail-btn{border:1px solid #8b78ff44;background:#171a2b;color:#dcd5ff;border-radius:9px;padding:7px 11px;font:inherit;font-size:.78rem;cursor:pointer}.admin-server-icon{width:32px;height:32px;border-radius:10px;object-fit:cover;vertical-align:middle;margin-left:8px}@media(max-width:600px){.admin-detail{padding:14px}.admin-detail-head{align-items:flex-start}}</style>
 </head>
 <body>
 <div class="space-bg"></div>
@@ -26,8 +26,8 @@
 <div class="admin-head"><div><span class="eyebrow">PRIVATE CONTROL / ROOT</span><h1>لوحة الإدارة الخاصة</h1><p class="admin-muted">وصول إداري محمي من الخادم.</p></div><button id="refreshAdmin" class="save-btn">تحديث البيانات</button></div>
 <div id="adminNotice" class="notice" role="status">جارٍ التحقق من صلاحية الإدارة...</div>
 <section id="adminApp" hidden>
-<div id="adminStats" class="admin-grid"></div>
-<section class="admin-panel"><h2>المستخدمون المسجلون</h2><p class="admin-muted">آخر نشاط محفوظ لدى البوت — عرض أول 100 مستخدم.</p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>المستخدم</th><th>Discord ID</th><th>آخر نشاط</th><th>الحالة</th></tr></thead><tbody id="adminUsers"></tbody></table></div></section>
+<div id="adminStats" class="admin-grid"></div><div id="userDetail" class="admin-detail" hidden></div>
+<section class="admin-panel"><h2>المستخدمون المسجلون</h2><p class="admin-muted">آخر نشاط محفوظ لدى البوت — عرض أول 100 مستخدم.</p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>المستخدم</th><th>Discord ID</th><th>آخر نشاط</th><th>الحالة</th><th>التفاصيل</th></tr></thead><tbody id="adminUsers"></tbody></table></div></section>
 <section class="admin-panel"><h2>إجراءات الإدارة</h2><p class="admin-muted">كل إجراء يتحقق من صلاحية الإدارة في الخادم ويُسجّل في سجل التدقيق.</p><div class="admin-toolbar">
 <div class="field"><label>الإجراء الإداري</label><div class="admin-custom" id="actionPicker"><button type="button" class="admin-choice" id="actionChoice" aria-expanded="false"><span>حظر مستخدم من البوت</span><span aria-hidden="true">⌄</span></button><div class="admin-menu" id="actionMenu" hidden></div></div></div>
 <div class="field"><label>اختيار الهدف (اسم + ID)</label><div class="admin-custom" id="targetPicker"><button type="button" class="admin-choice" id="targetChoice" aria-expanded="false"><span>اختر مستخدمًا أو سيرفرًا</span><span aria-hidden="true">⌄</span></button><div class="admin-menu" id="targetMenu" hidden><input class="admin-search" id="targetSearch" type="search" placeholder="ابحث بالاسم أو ID"><div id="targetOptions"></div></div></div><input id="adminTarget" type="hidden" value=""></div>
@@ -38,5 +38,5 @@
 <section id="adminLogin" class="admin-login" hidden><h2>دخول الإدارة</h2><p id="adminLoginText">سجّل الدخول بحساب Discord المصرّح له.</p><a class="login-btn large" href="/api/auth/discord" style="display:inline-block;text-decoration:none">تسجيل الدخول بـ Discord ↗</a></section>
 </main>
 <footer>© 2026 Cosmic Galaxy • الإدارة الخاصة</footer>
-<script src="admin.js?v=20261130-admin3"></script>
+<script src="admin.js?v=20261201-details1"></script>
 </body></html>
