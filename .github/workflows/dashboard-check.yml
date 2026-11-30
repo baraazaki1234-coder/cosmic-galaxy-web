@@ -4,6 +4,10 @@ on:
     branches: [main]
     paths:
       - "server.py"
+      - "user_system.py"
+      - "profile.js"
+      - "profile.html"
+      - "profile.css"
       - "dashboard.js"
       - "dashboard.html"
       - "dashboard.css"
@@ -30,6 +34,7 @@ jobs:
         with:
           node-version: "20"
       - name: Check Python syntax
-        run: python -m py_compile server.py
+        run: python -m py_compile server.py user_system.py
       - name: Check JavaScript syntax
         run: node --check dashboard.js
+          node --check profile.js
