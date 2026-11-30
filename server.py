@@ -396,6 +396,20 @@ async def admin_action(request: Request, payload: dict[str, Any]):
         if response.status_code not in (204, 404):
             raise HTTPException(502, "Discord could not remove the bot from this server")
         await db["dashboard_links"].delete_one({"_id": target_id})
+    elif action == "grant_galaxies":
+        if str(session["user"]["id"]) != "1387471174602326077":
+            raise HTTPException(403, "Only the Cosmic Galaxy owner can grant global currency")
+        try:
+            amount = int(payload.get("amount", 0))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Amount must be a whole number")
+        if not 1 <= amount <= 1000000000:
+            raise HTTPException(400, "Amount must be between 1 and 1,000,000,000")
+        doc = await db["kv_store"].find_one({"_id": "galaxies"})
+        data = doc.get("data", {}) if doc and isinstance(doc.get("data"), dict) else {}
+        current = int(data.get(target_id, 0) or 0)
+        data[target_id] = current + amount
+        await db["kv_store"].update_one({"_id": "galaxies"}, {"$set": {"data": data}}, upsert=True)
     elif action in ("ban_user", "unban_user"):
         doc = await db["kv_store"].find_one({"_id": "blacklist"})
         data = doc.get("data", {}) if doc and isinstance(doc.get("data"), dict) else {}
@@ -440,6 +454,41 @@ async def admin_action(request: Request, payload: dict[str, Any]):
         "target_id": target_id, "created_at": now
     })
     return {"ok": True, "action": action, "target_id": target_id}
+
+@app.get("/api/admin/user/{user_id}")
+async def admin_user_detail(request: Request, user_id: str):
+    await require_admin(request)
+    if not user_id.isdigit() or not (17 <= len(user_id) <= 20):
+        raise HTTPException(400, "Invalid Discord user ID")
+    async def read(key):
+        doc = await db["kv_store"].find_one({"_id": key})
+        value = doc.get("data", {}) if doc and isinstance(doc.get("data"), dict) else {}
+        return value
+    known, galaxies, premium_users, blacklist, stardust, guild_doc = await asyncio.gather(
+        read("known_users"), read("galaxies"), read("premium_users"), read("blacklist"), read("stardust"),
+        db["dashboard_meta"].find_one({"_id": "bot_guilds"})
+    )
+    premium = premium_users.get(user_id, {}) if isinstance(premium_users.get(user_id), dict) else {}
+    now = int(time.time()); expires = int(premium.get("expires", 0) or 0)
+    active = expires > now
+    user_stardust = []
+    for gid, balances in stardust.items():
+        if isinstance(balances, dict) and user_id in balances:
+            user_stardust.append({"guild_id": str(gid), "amount": int(balances.get(user_id, 0) or 0)})
+    guilds = (guild_doc or {}).get("guilds", [])
+    return {
+        "id": user_id,
+        "name": str((known.get(user_id) or {}).get("name", "غير معروف"))[:100],
+        "last_seen": int((known.get(user_id) or {}).get("last_seen", 0) or 0),
+        "galaxies": int(galaxies.get(user_id, 0) or 0),
+        "banned": user_id in blacklist,
+        "ban_reason": str(blacklist.get(user_id, ""))[:300],
+        "premium": {"active": active, "expires": expires, "first_subscribed": int(premium.get("first_subscribed", 0) or 0), "is_gift": bool(premium.get("is_gift", False)), "days_remaining": max(0, (expires-now+86399)//86400) if active else 0},
+        "stardust": user_stardust,
+        "bot_guilds": [{"id": str(g.get("id","")), "name": str(g.get("name","Server"))[:100], "icon": g.get("icon"), "member_count": int(g.get("member_count",0) or 0), "approximate_presence_count": g.get("approximate_presence_count")} for g in guilds if isinstance(g, dict)],
+        "membership_note": "قائمة السيرفرات هنا هي السيرفرات التي يوجد بها البوت؛ لا يمكن تأكيد عضوية هذا العضو في كل سيرفر من دون فحص Discord لكل سيرفر."
+    }
+
 
 @app.get("/api/admin/overview")
 async def admin_overview(request: Request):
