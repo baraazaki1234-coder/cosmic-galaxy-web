@@ -6,7 +6,7 @@ async function loadAdmin(){
   const data=await r.json().catch(()=>({}));
   if(r.status===401){$("adminLogin").hidden=false;notice.textContent="سجّل الدخول أولًا.";return;}
   if(r.status===403){$("adminApp").hidden=true;$("adminLogin").hidden=true;notice.className="notice error";notice.textContent="الحساب الحالي غير مصرح له بدخول لوحة الإدارة.";return;}
-  if(!r.ok){$("adminLogin").hidden=false;notice.className="notice error";notice.textContent=data.detail||"تعذر تحميل لوحة الإدارة.";return;}
+  if(r.status===503){$("adminLogin").hidden=true;notice.className="notice error";notice.textContent="لوحة الإدارة لم تُفعّل بعد. أضف متغير ADMIN_DISCORD_IDS في إعدادات استضافة الموقع، ثم أعد النشر.";return;}if(!r.ok){$("adminLogin").hidden=false;notice.className="notice error";notice.textContent=data.detail||"تعذر تحميل لوحة الإدارة.";return;}
   $("adminLogin").hidden=true;$("adminApp").hidden=false;
   const labels={known_users:"المستخدمون",banned_users:"المحظورون",premium_users:"بريميوم المستخدمين",premium_servers:"بريميوم السيرفرات",linked_servers:"السيرفرات المرتبطة",configured_servers:"السيرفرات المضبوطة",moderation_cases:"سجلات المخالفات"};
   $("adminStats").innerHTML=Object.entries(data.stats||{}).map(([key,value])=>'<article class="admin-stat"><small>'+labels[key]+'</small><strong>'+Number(value||0).toLocaleString("ar-EG")+'</strong></article>').join("");
