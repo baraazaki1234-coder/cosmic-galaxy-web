@@ -177,5 +177,13 @@ async def health():
     return {"ok": True}
 
 
+@app.middleware("http")
+async def prevent_source_file_downloads(request: Request, call_next):
+    path = request.url.path.lower()
+    if path.endswith((".py", ".yaml", ".yml", ".md", ".txt")) or path.startswith("/."):
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+    return await call_next(request)
+
+
 # Serve the existing site and dashboard from the same HTTPS origin as the API.
 app.mount("/", StaticFiles(directory=os.path.dirname(os.path.abspath(__file__)), html=True), name="static")
