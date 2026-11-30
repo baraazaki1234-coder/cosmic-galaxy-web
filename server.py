@@ -306,6 +306,38 @@ async def guild_resources(request: Request, guild_id: str):
     channel_list.sort(key=lambda channel: (channel["type"], channel["position"]))
     return {"roles": safe_roles, "channels": channel_list, "can_manage_roles": can_manage_roles}
 
+@app.get("/api/guilds/{guild_id}/cases")
+async def get_moderation_cases(request: Request, guild_id: str, status: str = "all"):
+    await require_guild_access(request, guild_id)
+    query = {"guild_id": guild_id}
+    if status in ("open", "reviewed", "ignored"):
+        query["status"] = status
+    cursor = db["moderation_cases"].find(query, {"guild_id": 0}).sort("created_at", -1).limit(50)
+    cases = []
+    async for doc in cursor:
+        cases.append({
+            "id": str(doc.get("_id", "")),
+            "title": str(doc.get("title", "Moderation event"))[:180],
+            "description": str(doc.get("description", ""))[:3000],
+            "created_at": int(doc.get("created_at", 0)),
+            "status": str(doc.get("status", "open")),
+        })
+    return {"cases": cases}
+
+@app.post("/api/guilds/{guild_id}/cases/{case_id}")
+async def update_moderation_case(request: Request, guild_id: str, case_id: str, payload: dict[str, Any]):
+    session, guild = await require_guild_access(request, guild_id)
+    status = payload.get("status")
+    if status not in ("reviewed", "ignored"):
+        raise HTTPException(400, "Invalid case status")
+    result = await db["moderation_cases"].update_one(
+        {"_id": case_id, "guild_id": guild_id},
+        {"$set": {"status": status, "reviewed_at": int(time.time()), "reviewed_by": session["user"]["id"]}},
+    )
+    if not result.matched_count:
+        raise HTTPException(404, "Case not found")
+    return {"ok": True, "status": status}
+
 @app.get("/api/guilds/{guild_id}/config")
 async def get_config(request: Request, guild_id: str):
     await require_guild_access(request, guild_id)
