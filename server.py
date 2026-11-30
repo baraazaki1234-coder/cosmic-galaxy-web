@@ -154,10 +154,24 @@ async def discord_login():
 @app.get("/api/auth/callback")
 async def discord_callback(request: Request, code: str = "", state: str = "", error: str = ""):
     expected = request.cookies.get(STATE_COOKIE)
+    is_bot_install = bool(expected and expected.startswith("install:"))
     if error:
-        return RedirectResponse("/dashboard.html?login_error=" + error, status_code=302)
+        target = "/dashboard.html?bot_add_error=" + error if is_bot_install else "/dashboard.html?login_error=" + error
+        response = RedirectResponse(target, status_code=302)
+        response.delete_cookie(STATE_COOKIE)
+        return response
     if not code or not state or not expected or not secrets.compare_digest(state, expected):
         raise HTTPException(400, "Invalid OAuth state")
+    # Discord returns here after the user approves adding the bot.
+    # The bot installation itself is completed by Discord before this redirect.
+    if state.startswith("install:"):
+        parts = state.split(":", 2)
+        if len(parts) != 3:
+            raise HTTPException(400, "Invalid bot installation state")
+        guild_id = parts[1]
+        response = RedirectResponse("/dashboard.html?guild=" + guild_id + "&bot_added=1", status_code=302)
+        response.delete_cookie(STATE_COOKIE)
+        return response
     async with httpx.AsyncClient(timeout=20) as client:
         token_response = await client.post("https://discord.com/api/v10/oauth2/token", data={"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, "grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT_URI}, headers={"Content-Type": "application/x-www-form-urlencoded"})
         if token_response.status_code != 200:
@@ -204,14 +218,20 @@ async def guild_invite(request: Request, guild_id: str):
     if guild["bot_present"]:
         raise HTTPException(409, "Cosmic Galaxy is already in this server")
     permissions = "1099511753814"
+    install_state = "install:" + guild_id + ":" + secrets.token_urlsafe(24)
     params = {
         "client_id": CLIENT_ID,
         "scope": "bot applications.commands",
         "permissions": permissions,
         "guild_id": guild_id,
         "disable_guild_select": "true",
+        "redirect_uri": REDIRECT_URI,
+        "response_type": "code",
+        "state": install_state,
     }
-    return {"invite_url": "https://discord.com/oauth2/authorize?" + urlencode(params)}
+    response = JSONResponse({"invite_url": "https://discord.com/oauth2/authorize?" + urlencode(params)})
+    response.set_cookie(STATE_COOKIE, install_state, max_age=600, httponly=True, secure=True, samesite="lax")
+    return response
 
 
 @app.get("/api/guilds/{guild_id}/config")
