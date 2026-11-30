@@ -372,6 +372,59 @@ async def require_admin(request: Request):
         raise HTTPException(403, "Admin access denied")
     return session
 
+@app.post("/api/admin/action")
+async def admin_action(request: Request, payload: dict[str, Any]):
+    session = await require_admin(request)
+    action = payload.get("action")
+    target_id = str(payload.get("id", "")).strip()
+    if not target_id.isdigit() or not (17 <= len(target_id) <= 20):
+        raise HTTPException(400, "Enter a valid Discord ID")
+    now = int(time.time())
+    if action in ("ban_user", "unban_user"):
+        doc = await db["kv_store"].find_one({"_id": "blacklist"})
+        data = doc.get("data", {}) if doc and isinstance(doc.get("data"), dict) else {}
+        if action == "ban_user":
+            reason = str(payload.get("reason", "Admin action")).strip()[:300] or "Admin action"
+            data[target_id] = reason
+        else:
+            data.pop(target_id, None)
+        await db["kv_store"].update_one({"_id": "blacklist"}, {"$set": {"data": data}}, upsert=True)
+    elif action in ("grant_user_premium", "grant_server_premium"):
+        try:
+            days = int(payload.get("days", 30))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Days must be a number")
+        if not 1 <= days <= 3650:
+            raise HTTPException(400, "Days must be between 1 and 3650")
+        key = "premium_users" if action == "grant_user_premium" else "premium_servers"
+        doc = await db["kv_store"].find_one({"_id": key})
+        data = doc.get("data", {}) if doc and isinstance(doc.get("data"), dict) else {}
+        existing = data.get(target_id, {}) if isinstance(data.get(target_id), dict) else {}
+        expires = max(int(existing.get("expires", 0)), now) + days * 86400
+        if key == "premium_users":
+            data[target_id] = {
+                "expires": expires, "is_gift": False, "was_premium_ever": True,
+                "first_subscribed": existing.get("first_subscribed", now),
+                "embed_color": existing.get("embed_color"), "custom_title": existing.get("custom_title")
+            }
+        else:
+            data[target_id] = {"expires": expires, "prefix": existing.get("prefix")}
+        await db["kv_store"].update_one({"_id": key}, {"$set": {"data": data}}, upsert=True)
+    elif action in ("revoke_user_premium", "revoke_server_premium"):
+        key = "premium_users" if action == "revoke_user_premium" else "premium_servers"
+        doc = await db["kv_store"].find_one({"_id": key})
+        data = doc.get("data", {}) if doc and isinstance(doc.get("data"), dict) else {}
+        if target_id in data and isinstance(data[target_id], dict):
+            data[target_id]["expires"] = 0
+        await db["kv_store"].update_one({"_id": key}, {"$set": {"data": data}}, upsert=True)
+    else:
+        raise HTTPException(400, "Unknown admin action")
+    await db["admin_audit"].insert_one({
+        "admin_id": str(session["user"]["id"]), "action": action,
+        "target_id": target_id, "created_at": now
+    })
+    return {"ok": True, "action": action, "target_id": target_id}
+
 @app.get("/api/admin/overview")
 async def admin_overview(request: Request):
     session = await require_admin(request)
