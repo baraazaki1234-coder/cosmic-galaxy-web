@@ -287,18 +287,24 @@ async def guild_resources(request: Request, guild_id: str):
     channels = channels_response.json()
     member = member_response.json()
     role_by_id = {str(role["id"]): role for role in roles}
-    bot_positions = [role_by_id[rid]["position"] for rid in member.get("roles", []) if rid in role_by_id]
+    bot_role_ids = [guild_id, *member.get("roles", [])]
+    bot_positions = [role_by_id[rid]["position"] for rid in bot_role_ids if rid in role_by_id]
     bot_top_position = max(bot_positions, default=0)
+    bot_permissions = 0
+    for rid in bot_role_ids:
+        if rid in role_by_id:
+            bot_permissions |= int(role_by_id[rid].get("permissions", "0"))
+    can_manage_roles = bool(bot_permissions & 268435456)
     dangerous_permissions = 8 | 32 | 268435456  # Administrator, Manage Guild, Manage Roles
     safe_roles = [{"id": str(role["id"]), "name": role["name"], "position": role["position"]} for role in roles
-        if str(role["id"]) != guild_id and not role.get("managed", False)
+        if can_manage_roles and str(role["id"]) != guild_id and not role.get("managed", False)
         and role.get("position", 0) < bot_top_position
         and not (int(role.get("permissions", "0")) & dangerous_permissions)]
     safe_roles.sort(key=lambda role: role["position"], reverse=True)
     channel_list = [{"id": str(channel["id"]), "name": channel["name"], "type": channel["type"], "position": channel.get("position", 0)}
         for channel in channels if channel.get("type") in (0, 4, 5)]
     channel_list.sort(key=lambda channel: (channel["type"], channel["position"]))
-    return {"roles": safe_roles, "channels": channel_list}
+    return {"roles": safe_roles, "channels": channel_list, "can_manage_roles": can_manage_roles}
 
 @app.get("/api/guilds/{guild_id}/config")
 async def get_config(request: Request, guild_id: str):
