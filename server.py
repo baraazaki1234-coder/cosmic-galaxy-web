@@ -1,11 +1,12 @@
 import os
 import secrets
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field
 from typing import Any
@@ -163,7 +164,7 @@ async def get_config(request: Request, guild_id: str):
 @app.put("/api/guilds/{guild_id}/config")
 async def put_config(request: Request, guild_id: str, payload: ConfigPayload):
     origin = request.headers.get("origin")
-    if origin and origin.rstrip("/") != str(request.base_url).rstrip("/"):
+    if origin and urlparse(origin).netloc != request.headers.get("host"):
         raise HTTPException(403, "Origin check failed")
     session, guild = await require_guild_access(request, guild_id)
     config = validate_config(payload.config)
@@ -174,3 +175,7 @@ async def put_config(request: Request, guild_id: str, payload: ConfigPayload):
 async def health():
     await db.command("ping")
     return {"ok": True}
+
+
+# Serve the existing site and dashboard from the same HTTPS origin as the API.
+app.mount("/", StaticFiles(directory=os.path.dirname(os.path.abspath(__file__)), html=True), name="static")
