@@ -112,7 +112,10 @@ async def get_user_guilds(session):
         perms = int(guild.get("permissions", "0"))
         if perms & 0x20 or perms & 0x8:
             managed.append({"id": guild["id"], "name": guild["name"], "icon": guild.get("icon"), "bot_present": False})
-    # Prefer live Discord membership checks. Mongo metadata remains a backward-compatible fallback.
+    linked_docs = await db["dashboard_links"].find({"_id": {"$in": [g["id"] for g in managed]}}).to_list(length=500)
+    linked_ids = {doc["_id"] for doc in linked_docs}
+    for guild in managed:
+        guild["linked"] = guild["id"] in linked_ids
     if BOT_TOKEN:
         headers = {"Authorization": f"Bot {BOT_TOKEN}"}
         semaphore = asyncio.Semaphore(8)
@@ -121,15 +124,20 @@ async def get_user_guilds(session):
                 async with semaphore:
                     try:
                         result = await client.get(f"https://discord.com/api/v10/guilds/{guild['id']}", headers=headers)
-                        guild["bot_present"] = result.status_code == 200
+                        if result.status_code == 200:
+                            guild["bot_present"] = True
+                        elif result.status_code == 404:
+                            guild["bot_present"] = False
+                        else:
+                            guild["bot_present"] = True if guild["linked"] else None
                     except httpx.HTTPError:
-                        guild["bot_present"] = None
+                        guild["bot_present"] = True if guild["linked"] else None
             await asyncio.gather(*(check_guild(g) for g in managed))
     else:
         bot_doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
         bot_ids = set(bot_doc.get("guild_ids", [])) if bot_doc else set()
         for guild in managed:
-            guild["bot_present"] = guild["id"] in bot_ids
+            guild["bot_present"] = guild["id"] in bot_ids or guild["linked"]
     return managed
 
 async def require_guild_access(request: Request, guild_id: str):
