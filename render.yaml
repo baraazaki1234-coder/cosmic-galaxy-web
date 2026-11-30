@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: cosmic-galaxy-dashboard
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-web.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: MONGO_URI
+        sync: false
+      - key: DISCORD_CLIENT_ID
+        value: "1540670666892644392"
+      - key: DISCORD_CLIENT_SECRET
+        sync: false
+      - key: DISCORD_REDIRECT_URI
+        value: https://cosmic-galaxy-dashboard.onrender.com/api/auth/callback
