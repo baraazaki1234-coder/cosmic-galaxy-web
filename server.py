@@ -38,7 +38,7 @@ DEFAULT_CONFIG = {
     "leave": {"enabled": False, "channel_id": "", "message": "مع السلامة يا {user}."},
     "tickets": {"enabled": False, "category_id": "", "staff_role_id": ""},
     "roles": {"autorole_id": ""},
-    "moderation": {"log_channel_id": "", "anti_spam": False, "anti_link": False},
+    "moderation": {"log_channel_id": "", "anti_spam": False, "anti_link": False, "anti_mention_spam": False},
 }
 
 class ConfigPayload(BaseModel):
@@ -62,7 +62,7 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
         for key, value in fields.items():
             if key not in DEFAULT_CONFIG[section]:
                 continue
-            if key in ("enabled", "anti_spam", "anti_link"):
+            if key in ("enabled", "anti_spam", "anti_link", "anti_mention_spam"):
                 if isinstance(value, bool):
                     clean[section][key] = value
             elif key == "disabled":
