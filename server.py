@@ -30,7 +30,7 @@ app = FastAPI(title="Cosmic Galaxy Dashboard API", docs_url=None, redoc_url=None
 
 DEFAULT_CONFIG = {
     "appearance": {"accent": "#9a7cff", "embed_color": "#8064ff", "welcome_title": "أهلًا بك في مجرتنا 🌌", "welcome_message": "نورت سيرفر {server} يا {user}!"},
-    "commands": {"disabled": [], "aliases": {"help": "h"}},
+    "commands": {"disabled": [], "aliases": {}},
     "welcome": {"enabled": False, "channel_id": "", "message": "أهلًا {user} في {server}!"},
     "leave": {"enabled": False, "channel_id": "", "message": "مع السلامة يا {user}."},
     "tickets": {"enabled": False, "category_id": "", "staff_role_id": ""},
