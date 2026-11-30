@@ -1,5 +1,6 @@
 import os
 import asyncio
+import hashlib
 import secrets
 import time
 from urllib.parse import urlencode, urlparse
@@ -233,6 +234,26 @@ async def guild_invite(request: Request, guild_id: str):
     response.set_cookie(STATE_COOKIE, install_state, max_age=600, httponly=True, secure=True, samesite="lax")
     return response
 
+
+@app.post("/api/guilds/{guild_id}/link-code")
+async def create_link_code(request: Request, guild_id: str):
+    session = await get_session(request)
+    if not session:
+        raise HTTPException(401, "Please sign in with Discord")
+    guilds = await get_user_guilds(session)
+    guild = next((g for g in guilds if g["id"] == guild_id), None)
+    if not guild:
+        raise HTTPException(403, "You need Manage Server or Administrator permission")
+    # A short-lived, single-use code binds the signed-in Discord user to this guild.
+    code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(8))
+    code_hash = hashlib.sha256(code.encode("ascii")).hexdigest()
+    now = int(time.time())
+    await db["dashboard_link_codes"].delete_many({"user_id": session["user"]["id"], "guild_id": guild_id, "used": False})
+    await db["dashboard_link_codes"].insert_one({
+        "_id": code_hash, "user_id": session["user"]["id"], "guild_id": guild_id,
+        "created_at": now, "expires": now + 600, "used": False
+    })
+    return {"code": code, "command": "!link " + code, "expires_in": 600}
 
 @app.get("/api/guilds/{guild_id}/config")
 async def get_config(request: Request, guild_id: str):
