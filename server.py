@@ -391,7 +391,7 @@ async def admin_action(request: Request, payload: dict[str, Any]):
         if response.status_code not in (204, 404):
             raise HTTPException(502, "Discord could not remove the bot from this server")
         await db["dashboard_links"].delete_one({"_id": target_id})
-    if action in ("ban_user", "unban_user"):
+    elif action in ("ban_user", "unban_user"):
         doc = await db["kv_store"].find_one({"_id": "blacklist"})
         data = doc.get("data", {}) if doc and isinstance(doc.get("data"), dict) else {}
         if action == "ban_user":
