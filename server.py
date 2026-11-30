@@ -511,19 +511,23 @@ async def admin_overview(request: Request):
          for uid, info in known.items() if isinstance(info, dict)],
         key=lambda item: item["last_seen"], reverse=True
     )[:100]
-    server_ids = [str(doc.get("_id", "")) for doc in links if doc.get("_id")]
+    bot_doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
+    bot_guilds = (bot_doc or {}).get("guilds", [])
+    bot_by_id = {str(g.get("id")): g for g in bot_guilds if isinstance(g, dict) and g.get("id")}
+    server_ids = list(dict.fromkeys([str(g.get("id")) for g in bot_guilds if isinstance(g, dict) and g.get("id")] + [str(doc.get("_id", "")) for doc in links if doc.get("_id")]))
     servers = []
-    # Reuse the admin's Discord OAuth guild list to resolve names without needing
-    # the bot token in the dashboard's environment.
     admin_guilds = await get_user_guilds(session)
     guild_by_id = {str(guild["id"]): guild for guild in admin_guilds}
-    for sid in server_ids[:100]:
+    for sid in server_ids[:500]:
         guild = guild_by_id.get(sid, {})
+        snap = bot_by_id.get(sid, {})
         premium = premium_servers.get(sid, {}) if isinstance(premium_servers.get(sid), dict) else {}
         servers.append({
             "id": sid,
-            "name": str(guild.get("name") or "سيرفر غير ظاهر في حساب الإدارة")[:100],
-            "icon": guild.get("icon"),
+            "name": str(snap.get("name") or guild.get("name") or "سيرفر غير ظاهر")[:100],
+            "icon": snap.get("icon") or guild.get("icon"),
+            "member_count": int(snap.get("member_count", 0) or 0),
+            "online_count": snap.get("approximate_presence_count"),
             "premium_expires": int(premium.get("expires", 0)),
         })
     return {
