@@ -1,4 +1,5 @@
 import os
+import asyncio
 import secrets
 import time
 from urllib.parse import urlencode, urlparse
@@ -14,6 +15,7 @@ from typing import Any
 MONGO_URI = os.getenv("MONGO_URI", "")
 CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "")
+BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
 REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI", "")
 SESSION_COOKIE = "cg_dashboard_session"
 STATE_COOKIE = "cg_oauth_state"
@@ -109,10 +111,24 @@ async def get_user_guilds(session):
         perms = int(guild.get("permissions", "0"))
         if perms & 0x20 or perms & 0x8:
             managed.append({"id": guild["id"], "name": guild["name"], "icon": guild.get("icon"), "bot_present": False})
-    bot_doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
-    bot_ids = set(bot_doc.get("guild_ids", [])) if bot_doc else set()
-    for guild in managed:
-        guild["bot_present"] = guild["id"] in bot_ids
+    # Prefer live Discord membership checks. Mongo metadata remains a backward-compatible fallback.
+    if BOT_TOKEN:
+        headers = {"Authorization": f"Bot {BOT_TOKEN}"}
+        semaphore = asyncio.Semaphore(8)
+        async with httpx.AsyncClient(timeout=12) as client:
+            async def check_guild(guild):
+                async with semaphore:
+                    try:
+                        result = await client.get(f"https://discord.com/api/v10/guilds/{guild['id']}", headers=headers)
+                        guild["bot_present"] = result.status_code == 200
+                    except httpx.HTTPError:
+                        guild["bot_present"] = None
+            await asyncio.gather(*(check_guild(g) for g in managed))
+    else:
+        bot_doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
+        bot_ids = set(bot_doc.get("guild_ids", [])) if bot_doc else set()
+        for guild in managed:
+            guild["bot_present"] = guild["id"] in bot_ids
     return managed
 
 async def require_guild_access(request: Request, guild_id: str):
@@ -175,6 +191,28 @@ async def logout(request: Request):
     response = JSONResponse({"ok": True})
     response.delete_cookie(SESSION_COOKIE)
     return response
+
+@app.get("/api/guilds/{guild_id}/invite")
+async def guild_invite(request: Request, guild_id: str):
+    session = await get_session(request)
+    if not session:
+        raise HTTPException(401, "Please sign in with Discord")
+    guilds = await get_user_guilds(session)
+    guild = next((g for g in guilds if g["id"] == guild_id), None)
+    if not guild:
+        raise HTTPException(403, "You need Manage Server or Administrator permission")
+    if guild["bot_present"]:
+        raise HTTPException(409, "Cosmic Galaxy is already in this server")
+    permissions = "8"
+    params = {
+        "client_id": CLIENT_ID,
+        "scope": "bot applications.commands",
+        "permissions": permissions,
+        "guild_id": guild_id,
+        "disable_guild_select": "true",
+    }
+    return {"invite_url": "https://discord.com/oauth2/authorize?" + urlencode(params)}
+
 
 @app.get("/api/guilds/{guild_id}/config")
 async def get_config(request: Request, guild_id: str):
