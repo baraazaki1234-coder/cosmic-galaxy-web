@@ -1,14 +1,36 @@
-# Cosmic Galaxy Dashboard API
+# Cosmic Galaxy Dashboard
 
-The dashboard frontend is `dashboard.html`. This API must be served on the same HTTPS origin as the website (same-origin `/api` paths).
+The website now includes a dashboard frontend and a FastAPI backend. The backend serves the existing site and dashboard from the same HTTPS origin, handles Discord OAuth2 login, checks Discord `Manage Server` / `Administrator` permissions, and stores per-guild dashboard settings in MongoDB.
+
+## Deploy on Render
+1. Open Render and create a new **Blueprint** from repository `baraazaki1234-coder/cosmic-galaxy-web` (branch `main`). Render reads `render.yaml`.
+2. Add the required environment values when prompted:
+   - `MONGO_URI`: the Atlas connection string (keep private).
+   - `DISCORD_CLIENT_SECRET`: Discord Developer Portal → your application → OAuth2 → Client Secret.
+3. In Discord Developer Portal → OAuth2 → Redirects, add this exact URL:
+   `https://cosmic-galaxy-dashboard.onrender.com/api/auth/callback`
+4. Deploy. The service serves the website at its Render URL and the dashboard at `/dashboard.html`.
+
+If you use a different Render service name or custom domain, update `DISCORD_REDIRECT_URI` in Render and the matching OAuth2 Redirect URI in Discord to the exact same URL.
 
 ## Environment variables
-- `MONGO_URI`: the same MongoDB Atlas URI used by the Discord bot.
-- `DISCORD_CLIENT_ID`: Discord application ID.
-- `DISCORD_CLIENT_SECRET`: OAuth2 client secret from Discord Developer Portal (keep secret).
-- `DISCORD_REDIRECT_URI`: exact OAuth2 redirect URL, e.g. `https://YOUR_DOMAIN/api/auth/callback`.
+- `MONGO_URI`: same Atlas URI as the Discord bot.
+- `DISCORD_CLIENT_ID`: application ID (already set in render.yaml).
+- `DISCORD_CLIENT_SECRET`: secret from Discord Developer Portal.
+- `DISCORD_REDIRECT_URI`: exact OAuth callback URL.
 
-In Discord Developer Portal, add the exact redirect URI under OAuth2 Redirects. Run with `uvicorn server:app --host 0.0.0.0 --port 8080`.
+## Bot integration
+The bot repository now publishes its guild list to `cosmic_galaxy.dashboard_meta` and periodically syncs dashboard-managed welcome, leave, and ticket settings from `cosmic_galaxy.dashboard_configs`. It also applies dashboard command aliases and disabled prefix commands. Redeploy the bot from FadeHost after the recent bot commits so the website can identify bot-connected servers.
 
-## Important
-The API expects the bot to maintain `cosmic_galaxy.dashboard_meta` document `_id=bot_guilds` with `guild_ids` array. It stores website settings in `cosmic_galaxy.dashboard_configs`. Bot-side sync/apply integration is a separate required step before settings can affect live bot behavior. Do not expose secrets in frontend files.
+Supported live controls in this first integration:
+- Welcome and leave messages (channel ID and message).
+- Ticket category and staff role.
+- Prefix command disables and aliases.
+
+Appearance is saved and previewed in the dashboard; additional bot message styling and moderation controls need further integration before they affect every existing bot embed/feature. Slash-command disabling is not yet supported by the current dashboard command switch.
+
+## Security notes
+- Keep `MONGO_URI` and `DISCORD_CLIENT_SECRET` only in Render environment variables; never put them in HTML/JavaScript or commit them.
+- OAuth session cookies are HttpOnly and Secure; the API stores sessions server-side in MongoDB.
+- The dashboard only shows guilds where the signed-in Discord user has Manage Server or Administrator permission, and only enables settings when Cosmic Galaxy is present.
+- Do not share a full MongoDB connection string or database password in chat.
