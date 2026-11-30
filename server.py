@@ -374,6 +374,9 @@ async def require_admin(request: Request):
 
 @app.post("/api/admin/action")
 async def admin_action(request: Request, payload: dict[str, Any]):
+    origin = request.headers.get("origin")
+    if origin and urlparse(origin).netloc != request.headers.get("host"):
+        raise HTTPException(403, "Origin check failed")
     session = await require_admin(request)
     action = payload.get("action")
     target_id = str(payload.get("id", "")).strip()
