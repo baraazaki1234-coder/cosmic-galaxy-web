@@ -462,29 +462,19 @@ async def admin_overview(request: Request):
     )[:100]
     server_ids = [str(doc.get("_id", "")) for doc in links if doc.get("_id")]
     servers = []
-    if BOT_TOKEN and server_ids:
-        headers = {"Authorization": f"Bot {BOT_TOKEN}"}
-        semaphore = asyncio.Semaphore(8)
-        async with httpx.AsyncClient(timeout=10) as client:
-            async def fetch_admin_server(sid):
-                async with semaphore:
-                    try:
-                        response = await client.get(f"https://discord.com/api/v10/guilds/{sid}", headers=headers)
-                        if response.status_code == 200:
-                            guild = response.json()
-                            premium = premium_servers.get(sid, {}) if isinstance(premium_servers.get(sid), dict) else {}
-                            return {"id": sid, "name": str(guild.get("name") or "سيرفر بدون اسم")[:100],
-                                    "icon": guild.get("icon"), "premium_expires": int(premium.get("expires", 0))}
-                    except httpx.HTTPError:
-                        pass
-                    premium = premium_servers.get(sid, {}) if isinstance(premium_servers.get(sid), dict) else {}
-                    return {"id": sid, "name": "تعذر جلب اسم السيرفر", "icon": None,
-                            "premium_expires": int(premium.get("expires", 0))}
-            servers = await asyncio.gather(*(fetch_admin_server(sid) for sid in server_ids[:100]))
-    else:
-        servers = [{"id": sid, "name": "اسم غير متاح", "icon": None,
-                    "premium_expires": int((premium_servers.get(sid) or {}).get("expires", 0)) if isinstance(premium_servers.get(sid), dict) else 0}
-                   for sid in server_ids[:100]]
+    # Reuse the admin's Discord OAuth guild list to resolve names without needing
+    # the bot token in the dashboard's environment.
+    admin_guilds = await get_user_guilds(session)
+    guild_by_id = {str(guild["id"]): guild for guild in admin_guilds}
+    for sid in server_ids[:100]:
+        guild = guild_by_id.get(sid, {})
+        premium = premium_servers.get(sid, {}) if isinstance(premium_servers.get(sid), dict) else {}
+        servers.append({
+            "id": sid,
+            "name": str(guild.get("name") or "سيرفر غير ظاهر في حساب الإدارة")[:100],
+            "icon": guild.get("icon"),
+            "premium_expires": int(premium.get("expires", 0)),
+        })
     return {
         "admin": {"id": str(session["user"]["id"]), "name": str(session["user"].get("global_name") or session["user"].get("username") or "Admin")},
         "stats": {
