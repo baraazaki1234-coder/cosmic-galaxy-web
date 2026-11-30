@@ -380,6 +380,17 @@ async def admin_action(request: Request, payload: dict[str, Any]):
     if not target_id.isdigit() or not (17 <= len(target_id) <= 20):
         raise HTTPException(400, "Enter a valid Discord ID")
     now = int(time.time())
+    if action == "leave_server":
+        if not BOT_TOKEN:
+            raise HTTPException(503, "Bot token is not configured on the dashboard host")
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.delete(
+                f"https://discord.com/api/v10/users/@me/guilds/{target_id}",
+                headers={"Authorization": f"Bot {BOT_TOKEN}"},
+            )
+        if response.status_code not in (204, 404):
+            raise HTTPException(502, "Discord could not remove the bot from this server")
+        await db["dashboard_links"].delete_one({"_id": target_id})
     if action in ("ban_user", "unban_user"):
         doc = await db["kv_store"].find_one({"_id": "blacklist"})
         data = doc.get("data", {}) if doc and isinstance(doc.get("data"), dict) else {}
