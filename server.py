@@ -28,7 +28,7 @@ SESSION_TTL = 60 * 60 * 24 * 7
 
 # Encrypt OAuth credentials at rest using a key derived from the configured
 # Discord client secret. No additional deployment secret is required.
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, InvalidToken
 _TOKEN_CIPHER = Fernet(__import__("base64").urlsafe_b64encode(hashlib.sha256(("cosmic-dashboard:" + CLIENT_SECRET).encode()).digest()))
 
 def encrypt_token(value: str) -> str:
@@ -111,14 +111,19 @@ async def get_session(request: Request):
     if not record:
         return None
     # Migrate older plaintext session records on first access.
-    for field in ("access_token", "refresh_token"):
-        value = record.get(field)
-        if not value:
-            continue
-        if value.startswith("enc:"):
-            record[field] = decrypt_token(value)
-        else:
-            await db["dashboard_sessions"].update_one({"_id": sid}, {"$set": {field: encrypt_token(value)}})
+    try:
+        for field in ("access_token", "refresh_token"):
+            value = record.get(field)
+            if not value:
+                continue
+            if value.startswith("enc:"):
+                record[field] = decrypt_token(value)
+            else:
+                await db["dashboard_sessions"].update_one({"_id": record["_id"]}, {"$set": {field: encrypt_token(value)}})
+    except InvalidToken:
+        # A rotated Discord client secret changes the encryption key; force a fresh OAuth login.
+        await db["dashboard_sessions"].delete_one({"_id": record["_id"]})
+        return None
     return record
 
 async def get_user_guilds(session):
