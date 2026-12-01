@@ -571,6 +571,26 @@ async def put_community_data(request: Request, guild_id: str):
     return {"ok": True, "automod_words": words}
 
 
+@app.get("/api/public/servers/{guild_id}")
+async def public_server_leaderboard(guild_id: str):
+    if not guild_id.isdigit():
+        raise HTTPException(404, "Server not found")
+    boards_doc = await db["kv_store"].find_one({"_id": "community_public_leaderboards"})
+    boards = boards_doc.get("data", {}) if boards_doc else {}
+    if not boards.get(guild_id, {}).get("enabled"):
+        raise HTTPException(404, "This server has not published its leaderboard")
+    levels_doc = await db["kv_store"].find_one({"_id": "community_levels"})
+    levels = (levels_doc.get("data", {}) if levels_doc else {}).get(guild_id, {})
+    top = sorted(levels.items(), key=lambda item: (int(item[1].get("level", 0)), int(item[1].get("xp", 0))), reverse=True)[:25]
+    meta_doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
+    guild_meta = next((item for item in (meta_doc.get("guilds", []) if meta_doc else []) if str(item.get("id")) == guild_id), {})
+    return {
+        "server": {"id": guild_id, "name": guild_meta.get("name", "Discord Server"), "member_count": int(guild_meta.get("member_count", 0) or 0)},
+        "leaderboard": [{"user_id": uid, "level": data.get("level", 0), "xp": data.get("xp", 0)} for uid, data in top],
+        "updated_at": boards.get(guild_id, {}).get("updated_at"),
+    }
+
+
 @app.get("/api/public/stats")
 async def public_stats():
     doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
