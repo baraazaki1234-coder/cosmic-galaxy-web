@@ -419,9 +419,8 @@ def normalize_safety_word(value: str) -> str:
 @app.get("/api/guilds/{guild_id}/ticket-faq")
 async def get_ticket_faq(request: Request, guild_id: str):
     await require_guild_access(request, guild_id)
-    doc = await db["kv_store"].find_one({"_id": "ticket_faq"})
-    data = doc.get("data", {}) if doc else {}
-    return {"entries": data.get(guild_id, [])}
+    doc = await db["kv_store"].find_one({"_id": f"ticket_faq:{guild_id}"})
+    return {"entries": doc.get("data", []) if doc else []}
 
 
 @app.put("/api/guilds/{guild_id}/ticket-faq")
@@ -439,10 +438,8 @@ async def put_ticket_faq(request: Request, guild_id: str):
         answer = str(item.get("answer", "")).strip()[:1500]
         if len(question) >= 4 and len(answer) >= 3:
             cleaned.append({"question": question, "answer": answer})
-    doc = await db["kv_store"].find_one({"_id": "ticket_faq"})
-    data = doc.get("data", {}) if doc else {}
-    data[guild_id] = cleaned
-    await db["kv_store"].update_one({"_id": "ticket_faq"}, {"$set": {"data": data}}, upsert=True)
+    faq_key = f"ticket_faq:{guild_id}"
+    await db["kv_store"].update_one({"_id": faq_key}, {"$set": {"data": cleaned}}, upsert=True)
     return {"ok": True, "entries": cleaned}
 
 
