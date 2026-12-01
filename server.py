@@ -401,6 +401,36 @@ def normalize_safety_word(value: str) -> str:
     return re.sub(r"[^a-z\u0600-\u06ff0-9]", "", value)
 
 
+@app.get("/api/guilds/{guild_id}/ticket-faq")
+async def get_ticket_faq(request: Request, guild_id: str):
+    await require_guild_access(request, guild_id)
+    doc = await db["kv_store"].find_one({"_id": "ticket_faq"})
+    data = doc.get("data", {}) if doc else {}
+    return {"entries": data.get(guild_id, [])}
+
+
+@app.put("/api/guilds/{guild_id}/ticket-faq")
+async def put_ticket_faq(request: Request, guild_id: str):
+    await require_guild_access(request, guild_id)
+    payload = await request.json()
+    entries = payload.get("entries", [])
+    if not isinstance(entries, list) or len(entries) > 100:
+        raise HTTPException(422, "Provide at most 100 FAQ entries")
+    cleaned = []
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        question = str(item.get("question", "")).strip()[:250]
+        answer = str(item.get("answer", "")).strip()[:1500]
+        if len(question) >= 4 and len(answer) >= 3:
+            cleaned.append({"question": question, "answer": answer})
+    doc = await db["kv_store"].find_one({"_id": "ticket_faq"})
+    data = doc.get("data", {}) if doc else {}
+    data[guild_id] = cleaned
+    await db["kv_store"].update_one({"_id": "ticket_faq"}, {"$set": {"data": data}}, upsert=True)
+    return {"ok": True, "entries": cleaned}
+
+
 @app.get("/api/guilds/{guild_id}/tickets/transcripts")
 async def list_ticket_transcripts(request: Request, guild_id: str):
     await require_guild_access(request, guild_id)
