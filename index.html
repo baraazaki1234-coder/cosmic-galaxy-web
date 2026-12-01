@@ -54,6 +54,7 @@
 </section>
 
 <div class="wrap">
+  <div class="feature-card" style="margin-bottom:20px;text-align:center"><h2><span id="serverCount">—</span> سيرفر متصل 🌌</h2><p>أعضاء في مجرة Cosmic Galaxy: <strong id="memberCount">—</strong></p><small>الأرقام من آخر مزامنة للبوت.</small></div>
   <div class="features">
     <div class="feature-card">
       <span class="emoji">🌌</span>
@@ -99,5 +100,13 @@
   <p>© 2026 Cosmic Galaxy. جميع الحقوق محفوظة. | <a href="privacy-policy.html">سياسة الخصوصية</a> · <a href="terms-of-service.html">شروط الخدمة</a></p>
 </footer>
 
+<script>
+fetch("/api/public/stats").then(r=>r.ok?r.json():Promise.reject()).then(data=>{
+ const format=n=>Number(n||0).toLocaleString("ar-EG");
+ const servers=document.getElementById("serverCount"),members=document.getElementById("memberCount");
+ if(servers)servers.textContent=format(data.guild_count);
+ if(members)members.textContent=format(data.member_count);
+}).catch(()=>{});
+</script>
 </body>
 </html>
