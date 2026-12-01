@@ -760,16 +760,22 @@ async def admin_user_detail(request: Request, user_id: str):
 async def admin_overview(request: Request):
     session = await require_admin(request)
     await db.command("ping")
-    known_doc, blacklist_doc, premium_users_doc, premium_servers_doc = await asyncio.gather(
+    known_doc, blacklist_doc, premium_users_doc, premium_servers_doc, galaxies_doc = await asyncio.gather(
         db["kv_store"].find_one({"_id": "known_users"}),
         db["kv_store"].find_one({"_id": "blacklist"}),
         db["kv_store"].find_one({"_id": "premium_users"}),
         db["kv_store"].find_one({"_id": "premium_servers"}),
+        db["kv_store"].find_one({"_id": "galaxies"}),
     )
     known = known_doc.get("data", {}) if known_doc and isinstance(known_doc.get("data"), dict) else {}
     blacklist = blacklist_doc.get("data", {}) if blacklist_doc and isinstance(blacklist_doc.get("data"), dict) else {}
     premium_users = premium_users_doc.get("data", {}) if premium_users_doc and isinstance(premium_users_doc.get("data"), dict) else {}
     premium_servers = premium_servers_doc.get("data", {}) if premium_servers_doc and isinstance(premium_servers_doc.get("data"), dict) else {}
+    galaxies = galaxies_doc.get("data", {}) if galaxies_doc and isinstance(galaxies_doc.get("data"), dict) else {}
+    # Global economy overview is owner/admin-only and aggregates balances without
+    # exposing individual account details in the overview response.
+    total_galaxies = sum(max(0, int(value or 0)) for value in galaxies.values() if isinstance(value, (int, float, str)) and str(value).lstrip("-").isdigit())
+    funded_users = sum(1 for value in galaxies.values() if isinstance(value, (int, float, str)) and str(value).lstrip("-").isdigit() and int(value or 0) > 0)
     links = await db["dashboard_links"].find({}, {"_id": 1}).to_list(length=1000)
     recent_users = sorted(
         [{"id": str(uid), "name": str(info.get("name", "Unknown"))[:100],
@@ -804,6 +810,7 @@ async def admin_overview(request: Request):
             "linked_servers": len(server_ids),
             "configured_servers": await db["dashboard_configs"].count_documents({}),
             "moderation_cases": await db["moderation_cases"].count_documents({}),
+            "total_galaxies": total_galaxies, "funded_users": funded_users,
         },
         "users": recent_users,
         "servers": servers,
