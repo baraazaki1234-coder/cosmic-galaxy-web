@@ -1,6 +1,8 @@
 import os
 import asyncio
 import hashlib
+import re
+import unicodedata
 import secrets
 import time
 from urllib.parse import urlencode, urlparse
@@ -382,6 +384,101 @@ async def put_config(request: Request, guild_id: str, payload: ConfigPayload):
     managed_sections = [s for s in payload.managed_sections if s in DEFAULT_CONFIG]
     await db["dashboard_configs"].update_one({"_id": guild_id}, {"$set": {"config": config, "managed_sections": managed_sections, "updated_at": int(time.time()), "updated_by": session["user"]["id"]}}, upsert=True)
     return {"ok": True, "config": config}
+
+def normalize_safety_word(value: str) -> str:
+    value = str(value or "").lower()
+    for latin, arabic in (("sh", "ش"), ("ch", "تش"), ("kh", "خ"), ("gh", "غ"), ("th", "ث"), ("dh", "ذ"), ("7'", "خ"), ("3'", "غ")):
+        value = value.replace(latin, arabic)
+    mapping = {
+        "2": "ء", "3": "ع", "4": "غ", "5": "خ", "6": "ط", "7": "ح", "8": "ق", "9": "ص",
+        "a": "ا", "b": "ب", "t": "ت", "g": "ج", "d": "د", "r": "ر", "z": "ز", "s": "س",
+        "f": "ف", "q": "ق", "k": "ك", "l": "ل", "m": "م", "n": "ن", "h": "ه", "w": "و",
+        "y": "ي", "i": "ي", "o": "و", "u": "و", "e": "ي", "c": "ك", "j": "ج", "p": "ب", "v": "ف", "x": "كس",
+        "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي", "ة": "ه", "ؤ": "و", "ئ": "ي",
+    }
+    value = unicodedata.normalize("NFKD", value).translate(str.maketrans(mapping)).replace("ـ", "")
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z\\u0600-\\u06ff0-9]", "", value)
+
+
+@app.get("/api/guilds/{guild_id}/community")
+async def get_community_data(request: Request, guild_id: str):
+    await require_guild_access(request, guild_id)
+    async def kv(key):
+        doc = await db["kv_store"].find_one({"_id": key})
+        return doc.get("data", {}) if doc else {}
+    levels = (await kv("community_levels")).get(guild_id, {})
+    top = sorted(levels.items(), key=lambda item: (int(item[1].get("level", 0)), int(item[1].get("xp", 0))), reverse=True)[:10]
+    modlog = (await kv("community_modlog")).get(guild_id, {})
+    safety = (await kv("server_safety_config")).get(guild_id, {})
+    starboard = (await kv("community_starboard")).get(guild_id, {})
+    audit = (await kv("community_audit_logs")).get(guild_id, [])
+    return {
+        "levels": [{"user_id": uid, "level": data.get("level", 0), "xp": data.get("xp", 0)} for uid, data in top],
+        "level_members": len(levels),
+        "audit_logs": list(reversed(audit[-50:])),
+        "config": {
+            "modlog_channel_id": str(modlog.get("channel_id", "")),
+            "automod_enabled": bool(safety.get("enabled", False)),
+            "automod_words": safety.get("words", []),
+            "raid_enabled": bool(safety.get("raid", {}).get("enabled", False)),
+            "raid_threshold": int(safety.get("raid", {}).get("threshold", 8)),
+            "starboard_channel_id": str(starboard.get("channel_id", "")),
+            "starboard_threshold": int(starboard.get("threshold", 3)),
+        },
+    }
+
+
+@app.put("/api/guilds/{guild_id}/community")
+async def put_community_data(request: Request, guild_id: str):
+    session, guild = await require_guild_access(request, guild_id)
+    payload = await request.json()
+    def channel_value(value):
+        if value in (None, "", "null"):
+            return None
+        if not str(value).isdigit():
+            raise HTTPException(422, "Channel ID must be numeric")
+        return int(value)
+    modlog_channel = channel_value(payload.get("modlog_channel_id"))
+    starboard_channel = channel_value(payload.get("starboard_channel_id"))
+    raid_threshold = max(6, min(int(payload.get("raid_threshold", 8)), 30))
+    star_threshold = max(1, min(int(payload.get("starboard_threshold", 3)), 25))
+    raw_words = payload.get("automod_words", [])
+    if not isinstance(raw_words, list) or len(raw_words) > 100:
+        raise HTTPException(422, "Provide at most 100 filter terms")
+    words = []
+    for item in raw_words:
+        normalized = normalize_safety_word(str(item)[:80])
+        if len(normalized) >= 2 and normalized not in words:
+            words.append(normalized)
+    async def read_kv(key):
+        doc = await db["kv_store"].find_one({"_id": key})
+        return doc.get("data", {}) if doc else {}
+    async def write_kv(key, data):
+        await db["kv_store"].update_one({"_id": key}, {"$set": {"data": data}}, upsert=True)
+    modlog = await read_kv("community_modlog")
+    if modlog_channel:
+        modlog[guild_id] = {"channel_id": modlog_channel}
+    else:
+        modlog.pop(guild_id, None)
+    await write_kv("community_modlog", modlog)
+    safety = await read_kv("server_safety_config")
+    old_safety = safety.get(guild_id, {})
+    safety[guild_id] = {
+        "enabled": bool(payload.get("automod_enabled", False)),
+        "words": words,
+        "raid": {"enabled": bool(payload.get("raid_enabled", False)), "threshold": raid_threshold},
+    }
+    await write_kv("server_safety_config", safety)
+    starboard = await read_kv("community_starboard")
+    previous = starboard.get(guild_id, {})
+    if starboard_channel:
+        starboard[guild_id] = {"channel_id": starboard_channel, "threshold": star_threshold, "posted": previous.get("posted", {})}
+    else:
+        starboard.pop(guild_id, None)
+    await write_kv("community_starboard", starboard)
+    return {"ok": True, "automod_words": words}
+
 
 @app.get("/api/health")
 async def health():
