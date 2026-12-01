@@ -398,7 +398,7 @@ def normalize_safety_word(value: str) -> str:
     }
     value = unicodedata.normalize("NFKD", value).translate(str.maketrans(mapping)).replace("ـ", "")
     value = "".join(ch for ch in value if not unicodedata.combining(ch))
-    return re.sub(r"[^a-z\\u0600-\\u06ff0-9]", "", value)
+    return re.sub(r"[^a-z\u0600-\u06ff0-9]", "", value)
 
 
 @app.get("/api/guilds/{guild_id}/community")
