@@ -463,14 +463,17 @@ async def get_community_data(request: Request, guild_id: str):
     async def kv(key):
         doc = await db["kv_store"].find_one({"_id": key})
         return doc.get("data", {}) if doc else {}
-    levels = (await kv("community_levels")).get(guild_id, {})
+    levels_doc = await db["kv_store"].find_one({"_id": f"community_levels:{guild_id}"})
+    levels = levels_doc.get("data", {}) if levels_doc else {}
     top = sorted(levels.items(), key=lambda item: (int(item[1].get("level", 0)), int(item[1].get("xp", 0))), reverse=True)[:10]
     modlog = (await kv("community_modlog")).get(guild_id, {})
     safety = (await kv("server_safety_config")).get(guild_id, {})
     starboard = (await kv("community_starboard")).get(guild_id, {})
     public_board = (await kv("community_public_leaderboards")).get(guild_id, {})
-    audit = (await kv("community_audit_logs")).get(guild_id, [])
-    activity = (await kv("community_channel_activity")).get(guild_id, {})
+    audit_doc = await db["kv_store"].find_one({"_id": f"community_audit_logs:{guild_id}"})
+    audit = audit_doc.get("data", []) if audit_doc else []
+    activity_doc = await db["kv_store"].find_one({"_id": f"community_channel_activity:{guild_id}"})
+    activity = activity_doc.get("data", {}) if activity_doc else {}
     now = int(time.time())
     active_channels = sum(1 for item in activity.values() if int(item.get("last_seen", 0)) >= now - 7 * 86400)
     tracked_messages = sum(int(item.get("count", 0)) for item in activity.values())
@@ -579,8 +582,8 @@ async def public_server_leaderboard(guild_id: str):
     boards = boards_doc.get("data", {}) if boards_doc else {}
     if not boards.get(guild_id, {}).get("enabled"):
         raise HTTPException(404, "This server has not published its leaderboard")
-    levels_doc = await db["kv_store"].find_one({"_id": "community_levels"})
-    levels = (levels_doc.get("data", {}) if levels_doc else {}).get(guild_id, {})
+    levels_doc = await db["kv_store"].find_one({"_id": f"community_levels:{guild_id}"})
+    levels = levels_doc.get("data", {}) if levels_doc else {}
     top = sorted(levels.items(), key=lambda item: (int(item[1].get("level", 0)), int(item[1].get("xp", 0))), reverse=True)[:25]
     meta_doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
     guild_meta = next((item for item in (meta_doc.get("guilds", []) if meta_doc else []) if str(item.get("id")) == guild_id), {})
