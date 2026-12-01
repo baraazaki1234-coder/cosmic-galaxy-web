@@ -387,6 +387,7 @@ async def put_config(request: Request, guild_id: str, payload: ConfigPayload):
 
 def normalize_safety_word(value: str) -> str:
     value = str(value or "").lower()
+    franco_mode = bool(re.search(r"[a-z]", value))
     for latin, arabic in (("sh", "ش"), ("ch", "تش"), ("kh", "خ"), ("gh", "غ"), ("th", "ث"), ("dh", "ذ"), ("7'", "خ"), ("3'", "غ")):
         value = value.replace(latin, arabic)
     mapping = {
@@ -398,7 +399,10 @@ def normalize_safety_word(value: str) -> str:
     }
     value = unicodedata.normalize("NFKD", value).translate(str.maketrans(mapping)).replace("ـ", "")
     value = "".join(ch for ch in value if not unicodedata.combining(ch))
-    return re.sub(r"[^a-z\u0600-\u06ff0-9]", "", value)
+    value = re.sub(r"[^a-z\u0600-\u06ff0-9]", "", value)
+    if franco_mode and value.endswith("ا"):
+        value = value[:-1] + "ه"
+    return value
 
 
 @app.get("/api/guilds/{guild_id}/ticket-faq")
