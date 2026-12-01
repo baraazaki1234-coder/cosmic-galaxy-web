@@ -404,8 +404,8 @@ def normalize_safety_word(value: str) -> str:
 @app.get("/api/guilds/{guild_id}/tickets/transcripts")
 async def list_ticket_transcripts(request: Request, guild_id: str):
     await require_guild_access(request, guild_id)
-    doc = await db["kv_store"].find_one({"_id": "ticket_transcripts"})
-    records = (doc.get("data", {}) if doc else {}).get(guild_id, [])
+    doc = await db["kv_store"].find_one({"_id": f"ticket_transcripts:{guild_id}"})
+    records = doc.get("data", []) if doc else []
     return {"transcripts": [{
         "channel_id": str(record.get("channel_id", "")),
         "channel_name": str(record.get("channel_name", "ticket")),
