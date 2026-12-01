@@ -563,6 +563,17 @@ async def put_community_data(request: Request, guild_id: str):
     return {"ok": True, "automod_words": words}
 
 
+@app.get("/api/public/stats")
+async def public_stats():
+    doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
+    guilds = doc.get("guilds", []) if doc else []
+    return {
+        "guild_count": len(guilds),
+        "member_count": sum(int(guild.get("member_count", 0) or 0) for guild in guilds),
+        "updated_at": doc.get("updated_at") if doc else None,
+    }
+
+
 @app.get("/api/health")
 async def health():
     await db.command("ping")
