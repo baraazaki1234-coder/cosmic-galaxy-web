@@ -439,10 +439,37 @@ async def get_community_data(request: Request, guild_id: str):
     safety = (await kv("server_safety_config")).get(guild_id, {})
     starboard = (await kv("community_starboard")).get(guild_id, {})
     audit = (await kv("community_audit_logs")).get(guild_id, [])
+    activity = (await kv("community_channel_activity")).get(guild_id, {})
+    now = int(time.time())
+    active_channels = sum(1 for item in activity.values() if int(item.get("last_seen", 0)) >= now - 7 * 86400)
+    tracked_messages = sum(int(item.get("count", 0)) for item in activity.values())
+    recommendations = []
+    score = 0
+    if modlog.get("channel_id"):
+        score += 20
+    else:
+        recommendations.append("حدد قناة سجل الإدارة لمتابعة الأحداث المهمة.")
+    if safety.get("enabled"):
+        score += 20
+    else:
+        recommendations.append("فعّل فلتر الكلمات العربي/الفرانكو وأضف كلمات سيرفرك.")
+    if safety.get("raid", {}).get("enabled"):
+        score += 20
+    else:
+        recommendations.append("فعّل Anti-raid لو سيرفرك معرض لموجات دخول.")
+    if starboard.get("channel_id"):
+        score += 15
+    else:
+        recommendations.append("حدد قناة Starboard لتجميع الرسائل المميزة.")
+    if active_channels:
+        score += 25
+    else:
+        recommendations.append("شجّع الأعضاء على التفاعل؛ لسه مفيش قناة نشطة متسجلة.")
     return {
         "levels": [{"user_id": uid, "level": data.get("level", 0), "xp": data.get("xp", 0)} for uid, data in top],
         "level_members": len(levels),
         "audit_logs": list(reversed(audit[-50:])),
+        "health": {"score": score, "active_channels_7d": active_channels, "tracked_messages": tracked_messages, "recommendations": recommendations},
         "config": {
             "modlog_channel_id": str(modlog.get("channel_id", "")),
             "automod_enabled": bool(safety.get("enabled", False)),
