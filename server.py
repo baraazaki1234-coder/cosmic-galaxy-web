@@ -24,6 +24,20 @@ SESSION_COOKIE = "cg_dashboard_session"
 STATE_COOKIE = "cg_oauth_state"
 SESSION_TTL = 60 * 60 * 24 * 7
 
+# Encrypt OAuth credentials at rest using a key derived from the configured
+# Discord client secret. No additional deployment secret is required.
+from cryptography.fernet import Fernet, InvalidToken
+_TOKEN_CIPHER = Fernet(__import__("base64").urlsafe_b64encode(hashlib.sha256(("cosmic-dashboard:" + CLIENT_SECRET).encode()).digest()))
+
+def encrypt_token(value: str) -> str:
+    return "enc:" + _TOKEN_CIPHER.encrypt(value.encode()).decode()
+
+def decrypt_token(value: str) -> str:
+    try:
+        return _TOKEN_CIPHER.decrypt(value[4:].encode()).decode()
+    except (InvalidToken, ValueError) as exc:
+        raise HTTPException(401, "Stored Discord session could not be decrypted; sign in again") from exc
+
 if not MONGO_URI:
     raise RuntimeError("MONGO_URI is required")
 if not (CLIENT_ID and CLIENT_SECRET and REDIRECT_URI):
@@ -83,6 +97,17 @@ async def get_session(request: Request):
     if not sid:
         return None
     record = await db["dashboard_sessions"].find_one({"_id": sid, "expires": {"$gt": int(time.time())}})
+    if not record:
+        return None
+    # Migrate older plaintext session records on first access.
+    for field in ("access_token", "refresh_token"):
+        value = record.get(field)
+        if not value:
+            continue
+        if value.startswith("enc:"):
+            record[field] = decrypt_token(value)
+        else:
+            await db["dashboard_sessions"].update_one({"_id": sid}, {"$set": {field: encrypt_token(value)}})
     return record
 
 async def get_user_guilds(session):
@@ -104,7 +129,7 @@ async def get_user_guilds(session):
         session["token_expires"] = int(time.time()) + int(refreshed.get("expires_in", 3600))
         await db["dashboard_sessions"].update_one(
             {"_id": session["_id"]},
-            {"$set": {"access_token": session["access_token"], "refresh_token": session["refresh_token"], "token_expires": session["token_expires"]}},
+            {"$set": {"access_token": encrypt_token(session["access_token"]), "refresh_token": encrypt_token(session["refresh_token"]), "token_expires": session["token_expires"]}},
         )
     async with httpx.AsyncClient(timeout=15) as client:
         response = await client.get("https://discord.com/api/v10/users/@me/guilds", headers={"Authorization": f"Bearer {session['access_token']}"})
@@ -196,7 +221,7 @@ async def discord_callback(request: Request, code: str = "", state: str = "", er
         user = user_response.json()
     sid = secrets.token_urlsafe(40)
     now = int(time.time())
-    await db["dashboard_sessions"].insert_one({"_id": sid, "user": user, "access_token": token["access_token"], "refresh_token": token.get("refresh_token"), "token_expires": now + int(token.get("expires_in", 3600)), "expires": now + SESSION_TTL})
+    await db["dashboard_sessions"].insert_one({"_id": sid, "user": user, "access_token": encrypt_token(token["access_token"]), "refresh_token": encrypt_token(token.get("refresh_token") or ""), "token_expires": now + int(token.get("expires_in", 3600)), "expires": now + SESSION_TTL})
     response = RedirectResponse("/dashboard.html", status_code=302)
     response.delete_cookie(STATE_COOKIE)
     response.set_cookie(SESSION_COOKIE, sid, max_age=SESSION_TTL, httponly=True, secure=True, samesite="lax")
@@ -544,11 +569,50 @@ async def admin_overview(request: Request):
     }
 
 
+# Security boundary: only explicitly public website assets are served from the
+# repository root. Private data/config/source files are never exposed by StaticFiles.
+PUBLIC_FILES = {
+    "/", "/index.html", "/index-en.html", "/dashboard.html", "/admin.html",
+    "/profile.html", "/privacy-policy.html", "/privacy-policy-en.html",
+    "/terms-of-service.html", "/terms-of-service-en.html", "/style.css",
+    "/dashboard.css", "/dashboard.js", "/admin.js", "/profile.css",
+    "/profile.js", "/bot-avatar.png",
+}
+_RATE_BUCKETS: dict[str, list[float]] = {}
+
 @app.middleware("http")
-async def prevent_source_file_downloads(request: Request, call_next):
+async def dashboard_security_middleware(request: Request, call_next):
     path = request.url.path.lower()
-    if path.endswith((".py", ".yaml", ".yml", ".md", ".txt")) or path.startswith("/."):
+    if path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        if origin:
+            parsed = urlparse(origin)
+            if parsed.netloc.lower() != request.headers.get("host", "").lower() or parsed.scheme != "https":
+                return JSONResponse({"detail": "Invalid request origin"}, status_code=403)
+        elif request.headers.get("referer"):
+            parsed = urlparse(request.headers["referer"])
+            if parsed.netloc.lower() != request.headers.get("host", "").lower() or parsed.scheme != "https":
+                return JSONResponse({"detail": "Invalid request origin"}, status_code=403)
+        else:
+            return JSONResponse({"detail": "Missing request origin"}, status_code=403)
+
+    if not path.startswith("/api/") and path not in PUBLIC_FILES:
         return JSONResponse({"detail": "Not found"}, status_code=404)
+
+    ip = request.client.host if request.client else "unknown"
+    bucket = "oauth" if path.startswith("/api/auth/") else "api" if path.startswith("/api/") else "public"
+    key = f"{bucket}:{ip}"
+    now = time.time()
+    window = 60.0
+    limit = 12 if bucket == "oauth" else 120 if bucket == "api" else 300
+    recent = [stamp for stamp in _RATE_BUCKETS.get(key, []) if now - stamp < window]
+    if len(recent) >= limit:
+        return JSONResponse({"detail": "Too many requests; try again shortly"}, status_code=429, headers={"Retry-After": "60"})
+    recent.append(now)
+    _RATE_BUCKETS[key] = recent
+    if len(_RATE_BUCKETS) > 5000:
+        for old_key in list(_RATE_BUCKETS)[:1000]:
+            _RATE_BUCKETS.pop(old_key, None)
     return await call_next(request)
 
 
