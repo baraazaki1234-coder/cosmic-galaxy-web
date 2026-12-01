@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cosmic Galaxy — صفحة السيرفر</title><meta name="description" content="صفحة عامة لترتيب مستويات السيرفر في Cosmic Galaxy.">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Cosmic Galaxy"><meta property="og:title" content="Cosmic Galaxy Server Leaderboard"><meta property="og:description" content="ترتيب XP والمستويات في سيرفر Discord."><meta property="og:image" content="https://cosmic-galaxy-dashboard.onrender.com/bot-avatar.png">
+<link rel="stylesheet" href="style.css"></head><body><div class="starfield"></div><div class="bg-glow"></div>
+<nav><a href="index.html" class="brand"><img src="bot-avatar.png" alt="" class="brand-orb"> Cosmic Galaxy</a><ul class="nav-links"><li><a href="index.html">الرئيسية</a></li><li><a href="dashboard.html">لوحة التحكم</a></li></ul></nav>
+<section class="hero"><img src="bot-avatar.png" alt="Cosmic Galaxy" class="hero-orb"><h1 id="serverName">Leaderboard</h1><p id="serverMeta">جارٍ تحميل ترتيب السيرفر...</p></section>
+<div class="wrap"><div class="feature-card"><div id="leaderboard">جارٍ تحميل البيانات...</div><p><small>الصفحة عامة لأن إدارة السيرفر اختارت نشر ترتيب XP. الأعضاء يظهرون بمعرّف Discord فقط.</small></p></div></div>
+<footer>© 2026 Cosmic Galaxy</footer>
+<script>
+(async()=>{
+const id=new URLSearchParams(location.search).get("guild");
+const host=document.getElementById("leaderboard");
+if(!id||!/^\d{15,22}$/.test(id)){host.textContent="رابط السيرفر غير صحيح.";return;}
+try{
+const response=await fetch("/api/public/servers/"+encodeURIComponent(id));
+const data=await response.json();
+if(!response.ok)throw new Error(data.detail||"الصفحة غير منشورة.");
+document.getElementById("serverName").textContent=data.server.name;
+document.getElementById("serverMeta").textContent="أعضاء السيرفر: "+Number(data.server.member_count||0).toLocaleString("ar-EG");
+const rows=data.leaderboard||[];
+if(!rows.length){host.textContent="لسه مفيش ترتيب مستويات.";return;}
+host.innerHTML='<div style="display:grid;gap:10px">'+rows.map((u,i)=>'<div class="command-row"><strong>#'+(i+1)+'</strong><span>Level '+Number(u.level||0)+' · '+Number(u.xp||0)+' XP</span><a href="https://discord.com/users/'+encodeURIComponent(u.user_id)+'" target="_blank" rel="noopener noreferrer">عضو ↗</a></div>').join("")+'</div>';
+}catch(e){host.textContent=e.message;}
+})();
+</script></body></html>
