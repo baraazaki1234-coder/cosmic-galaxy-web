@@ -730,10 +730,21 @@ async def admin_user_detail(request: Request, user_id: str):
         doc = await db["kv_store"].find_one({"_id": key})
         value = doc.get("data", {}) if doc and isinstance(doc.get("data"), dict) else {}
         return value
-    known, galaxies, premium_users, blacklist, stardust, guild_doc = await asyncio.gather(
+    known, galaxies, premium_users, blacklist, stardust, bank_accounts, bank_investments, guild_doc = await asyncio.gather(
         read("known_users"), read("galaxies"), read("premium_users"), read("blacklist"), read("stardust"),
+        read("bank_accounts"), read("bank_investments"),
         db["dashboard_meta"].find_one({"_id": "bot_guilds"})
     )
+    account = bank_accounts.get(user_id, {}) if isinstance(bank_accounts.get(user_id), dict) else {}
+    user_investments = bank_investments.get(user_id, []) if isinstance(bank_investments.get(user_id), list) else []
+    bank_summary = {
+        "opened": bool(account),
+        "bank_id": str(account.get("bank_id", ""))[:40],
+        "balance": int(account.get("balance", 0) or 0),
+        "card_frozen": bool(account.get("card_frozen", False)),
+        "investment_count": len(user_investments),
+        "invested_amount": sum(max(0, int(item.get("principal", 0) or 0)) for item in user_investments if isinstance(item, dict) and not item.get("claimed")),
+    }
     premium = premium_users.get(user_id, {}) if isinstance(premium_users.get(user_id), dict) else {}
     now = int(time.time()); expires = int(premium.get("expires", 0) or 0)
     active = expires > now
@@ -751,6 +762,7 @@ async def admin_user_detail(request: Request, user_id: str):
         "ban_reason": str(blacklist.get(user_id, ""))[:300],
         "premium": {"active": active, "expires": expires, "first_subscribed": int(premium.get("first_subscribed", 0) or 0), "is_gift": bool(premium.get("is_gift", False)), "days_remaining": max(0, (expires-now+86399)//86400) if active else 0},
         "stardust": user_stardust,
+        "bank": bank_summary,
         "bot_guilds": [{"id": str(g.get("id","")), "name": str(g.get("name","Server"))[:100], "icon": g.get("icon"), "member_count": int(g.get("member_count",0) or 0), "approximate_presence_count": g.get("approximate_presence_count")} for g in guilds if isinstance(g, dict)],
         "membership_note": "قائمة السيرفرات هنا هي السيرفرات التي يوجد بها البوت؛ لا يمكن تأكيد عضوية هذا العضو في كل سيرفر من دون فحص Discord لكل سيرفر."
     }
