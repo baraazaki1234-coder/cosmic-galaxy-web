@@ -179,10 +179,12 @@ async def get_user_guilds(session):
                         guild["bot_present"] = True if guild["linked"] else None
             await asyncio.gather(*(check_guild(g) for g in managed))
     else:
-        bot_doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
-        bot_ids = set(bot_doc.get("guild_ids", [])) if bot_doc else set()
+        # Cached bot guild lists and old dashboard links are not authoritative:
+        # they can remain stale after the bot leaves a server. Without the bot
+        # token, report "unknown" rather than falsely claiming the bot is present
+        # or absent. The dashboard can then offer a fresh invite or link flow.
         for guild in managed:
-            guild["bot_present"] = guild["id"] in bot_ids or guild["linked"]
+            guild["bot_present"] = None
     return managed
 
 async def require_guild_access(request: Request, guild_id: str):
