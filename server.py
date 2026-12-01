@@ -98,7 +98,16 @@ async def get_session(request: Request):
     sid = request.cookies.get(SESSION_COOKIE)
     if not sid:
         return None
-    record = await db["dashboard_sessions"].find_one({"_id": sid, "expires": {"$gt": int(time.time())}})
+    sid_hash = hashlib.sha256(sid.encode()).hexdigest()
+    record = await db["dashboard_sessions"].find_one({"_id": sid_hash, "expires": {"$gt": int(time.time())}})
+    if not record:
+        # Migrate legacy sessions whose raw cookie ID was stored as MongoDB _id.
+        legacy = await db["dashboard_sessions"].find_one({"_id": sid, "expires": {"$gt": int(time.time())}})
+        if legacy:
+            record = dict(legacy)
+            record["_id"] = sid_hash
+            await db["dashboard_sessions"].insert_one(record)
+            await db["dashboard_sessions"].delete_one({"_id": sid})
     if not record:
         return None
     # Migrate older plaintext session records on first access.
@@ -223,7 +232,7 @@ async def discord_callback(request: Request, code: str = "", state: str = "", er
         user = user_response.json()
     sid = secrets.token_urlsafe(40)
     now = int(time.time())
-    await db["dashboard_sessions"].insert_one({"_id": sid, "user": user, "access_token": encrypt_token(token["access_token"]), "refresh_token": encrypt_token(token.get("refresh_token") or ""), "token_expires": now + int(token.get("expires_in", 3600)), "expires": now + SESSION_TTL})
+    await db["dashboard_sessions"].insert_one({"_id": hashlib.sha256(sid.encode()).hexdigest(), "user": user, "access_token": encrypt_token(token["access_token"]), "refresh_token": encrypt_token(token.get("refresh_token") or ""), "token_expires": now + int(token.get("expires_in", 3600)), "expires": now + SESSION_TTL})
     response = RedirectResponse("/dashboard.html", status_code=302)
     response.delete_cookie(STATE_COOKIE)
     response.set_cookie(SESSION_COOKIE, sid, max_age=SESSION_TTL, httponly=True, secure=True, samesite="lax")
@@ -241,6 +250,8 @@ async def me(request: Request):
 async def logout(request: Request):
     sid = request.cookies.get(SESSION_COOKIE)
     if sid:
+        sid_hash = hashlib.sha256(sid.encode()).hexdigest()
+        await db["dashboard_sessions"].delete_one({"_id": sid_hash})
         await db["dashboard_sessions"].delete_one({"_id": sid})
     response = JSONResponse({"ok": True})
     response.delete_cookie(SESSION_COOKIE)
