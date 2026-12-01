@@ -1,4 +1,4 @@
-import os, re, time, secrets
+import os, re, time, secrets, hashlib
 from urllib.parse import urlparse
 from fastapi import APIRouter, HTTPException, Request
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -19,7 +19,15 @@ BY_ID={t["id"]:t for t in THEMES}
 async def user(request):
  sid=request.cookies.get(COOKIE)
  if not sid: raise HTTPException(401,"LOGIN_REQUIRED")
- session=await db["dashboard_sessions"].find_one({"_id":sid,"expires":{"$gt":int(time.time())}})
+ sid_hash=hashlib.sha256(sid.encode()).hexdigest()
+ session=await db["dashboard_sessions"].find_one({"_id":sid_hash,"expires":{"$gt":int(time.time())}})
+ if not session:
+  # One-time migration for sessions created before IDs were hashed.
+  legacy=await db["dashboard_sessions"].find_one({"_id":sid,"expires":{"$gt":int(time.time())}})
+  if legacy:
+   session=dict(legacy); session["_id"]=sid_hash
+   await db["dashboard_sessions"].insert_one(session)
+   await db["dashboard_sessions"].delete_one({"_id":sid})
  if not session: raise HTTPException(401,"LOGIN_REQUIRED")
  u=session.get("user") or {}; uid=str(u.get("id",""))
  if not uid.isdigit(): raise HTTPException(401,"LOGIN_REQUIRED")
