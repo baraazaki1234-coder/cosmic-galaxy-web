@@ -468,6 +468,7 @@ async def get_community_data(request: Request, guild_id: str):
     modlog = (await kv("community_modlog")).get(guild_id, {})
     safety = (await kv("server_safety_config")).get(guild_id, {})
     starboard = (await kv("community_starboard")).get(guild_id, {})
+    public_board = (await kv("community_public_leaderboards")).get(guild_id, {})
     audit = (await kv("community_audit_logs")).get(guild_id, [])
     activity = (await kv("community_channel_activity")).get(guild_id, {})
     now = int(time.time())
@@ -508,6 +509,7 @@ async def get_community_data(request: Request, guild_id: str):
             "raid_threshold": int(safety.get("raid", {}).get("threshold", 8)),
             "starboard_channel_id": str(starboard.get("channel_id", "")),
             "starboard_threshold": int(starboard.get("threshold", 3)),
+            "public_leaderboard_enabled": bool(public_board.get("enabled", False)),
         },
     }
 
@@ -560,6 +562,12 @@ async def put_community_data(request: Request, guild_id: str):
     else:
         starboard.pop(guild_id, None)
     await write_kv("community_starboard", starboard)
+    public_boards = await read_kv("community_public_leaderboards")
+    if bool(payload.get("public_leaderboard_enabled", False)):
+        public_boards[guild_id] = {"enabled": True, "updated_at": int(time.time()), "updated_by": str(session["user"]["id"])}
+    else:
+        public_boards.pop(guild_id, None)
+    await write_kv("community_public_leaderboards", public_boards)
     return {"ok": True, "automod_words": words}
 
 
