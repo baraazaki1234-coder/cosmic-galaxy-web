@@ -449,8 +449,8 @@ async def list_ticket_transcripts(request: Request, guild_id: str):
 @app.get("/api/guilds/{guild_id}/tickets/transcripts/{ticket_id}")
 async def get_ticket_transcript(request: Request, guild_id: str, ticket_id: str):
     await require_guild_access(request, guild_id)
-    doc = await db["kv_store"].find_one({"_id": "ticket_transcripts"})
-    records = (doc.get("data", {}) if doc else {}).get(guild_id, [])
+    doc = await db["kv_store"].find_one({"_id": f"ticket_transcripts:{guild_id}"})
+    records = doc.get("data", []) if doc else []
     record = next((item for item in records if str(item.get("channel_id")) == ticket_id), None)
     if not record:
         raise HTTPException(404, "Ticket transcript not found")
