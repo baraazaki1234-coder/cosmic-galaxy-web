@@ -756,7 +756,7 @@ PUBLIC_FILES = {
     "/profile.html", "/privacy-policy.html", "/privacy-policy-en.html",
     "/terms-of-service.html", "/terms-of-service-en.html", "/style.css",
     "/dashboard.css", "/dashboard.js", "/admin.js", "/profile.css",
-    "/profile.js", "/bot-avatar.png", "/premium.html", "/premium-en.html",
+    "/profile.js", "/bot-avatar.png", "/premium.html", "/premium-en.html", "/commands.html", "/commands-en.html",
 }
 _RATE_BUCKETS: dict[str, list[float]] = {}
 
