@@ -401,6 +401,32 @@ def normalize_safety_word(value: str) -> str:
     return re.sub(r"[^a-z\u0600-\u06ff0-9]", "", value)
 
 
+@app.get("/api/guilds/{guild_id}/tickets/transcripts")
+async def list_ticket_transcripts(request: Request, guild_id: str):
+    await require_guild_access(request, guild_id)
+    doc = await db["kv_store"].find_one({"_id": "ticket_transcripts"})
+    records = (doc.get("data", {}) if doc else {}).get(guild_id, [])
+    return {"transcripts": [{
+        "channel_id": str(record.get("channel_id", "")),
+        "channel_name": str(record.get("channel_name", "ticket")),
+        "opener_id": str(record.get("opener_id", "")),
+        "closed_by": str(record.get("closed_by", "")),
+        "closed_at": record.get("closed_at", ""),
+        "message_count": len(record.get("messages", [])),
+    } for record in reversed(records[-100:])]}
+
+
+@app.get("/api/guilds/{guild_id}/tickets/transcripts/{ticket_id}")
+async def get_ticket_transcript(request: Request, guild_id: str, ticket_id: str):
+    await require_guild_access(request, guild_id)
+    doc = await db["kv_store"].find_one({"_id": "ticket_transcripts"})
+    records = (doc.get("data", {}) if doc else {}).get(guild_id, [])
+    record = next((item for item in records if str(item.get("channel_id")) == ticket_id), None)
+    if not record:
+        raise HTTPException(404, "Ticket transcript not found")
+    return {"transcript": record}
+
+
 @app.get("/api/guilds/{guild_id}/community")
 async def get_community_data(request: Request, guild_id: str):
     await require_guild_access(request, guild_id)
