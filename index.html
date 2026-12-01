@@ -1,112 +1,84 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="بوت ديسكورد عربي مصري للاقتصاد والألعاب والتذاكر والإدارة والترحيب ولوحة تحكم سهلة.">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080912">
+<title>Cosmic Galaxy — Discord Bot | بوت ديسكورد</title>
+<meta name="description" content="Cosmic Galaxy: Arabic-friendly Discord bot for economy, games, tickets, moderation and community tools. بوت ديسكورد عربي للاقتصاد والألعاب والإدارة.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Cosmic Galaxy">
-<meta property="og:title" content="Cosmic Galaxy — بوت ديسكورد عربي شامل">
-<meta property="og:description" content="بوت ديسكورد عربي مصري للاقتصاد والألعاب والتذاكر والإدارة والترحيب ولوحة تحكم سهلة.">
-<meta property="og:url" content="https://cosmic-galaxy-dashboard.onrender.com/index.html">
+<meta property="og:title" content="Cosmic Galaxy — Discord Bot | بوت ديسكورد">
+<meta property="og:description" content="Economy, games, tickets, moderation and community tools — أدوات مجتمع واقتصاد وإدارة لسيرفر Discord.">
 <meta property="og:image" content="https://cosmic-galaxy-dashboard.onrender.com/bot-avatar.png">
 <meta property="og:image:alt" content="Cosmic Galaxy bot avatar">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Cosmic Galaxy — بوت ديسكورد عربي شامل">
-<meta name="twitter:description" content="بوت ديسكورد عربي مصري للاقتصاد والألعاب والتذاكر والإدارة والترحيب ولوحة تحكم سهلة.">
-<meta name="twitter:image" content="https://cosmic-galaxy-dashboard.onrender.com/bot-avatar.png">
-<title>Cosmic Galaxy — بوت الديسكورد الشامل</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="starfield"></div>
-<div class="bg-glow"></div>
-
-<nav>
-  <a href="index.html" class="brand">
-    <img src="bot-avatar.png" alt="Cosmic Galaxy" class="brand-orb">
-    Cosmic Galaxy
-  </a>
-  <ul class="nav-links">
-    <li><a href="index.html" class="active">الرئيسية</a></li>
-    <li><a href="dashboard.html">لوحة التحكم</a></li>
-    <li><a href="commands.html">الأوامر</a></li>
-    <li><a href="premium.html">Prime 💎</a></li>
-    <li><a href="privacy-policy.html">سياسة الخصوصية</a></li>
-    <li><a href="terms-of-service.html">شروط الخدمة</a></li>
-    <li><a href="index-en.html" class="lang-switch">EN 🌐</a></li>
-  </ul>
-</nav>
-
-<section class="hero">
-  <img src="bot-avatar.png" alt="Cosmic Galaxy" class="hero-orb">
-  <h1>سيرفرك... بيبقى مجرة 🌌</h1>
-  <p>اقتصاد، ترفيه، تذاكر دعم، ترحيب تلقائي، وإدارة شاملة — كل حاجة يحتاجها سيرفرك في بوت واحد.</p>
-  <div class="btn-row">
-    <a href="https://discord.com/oauth2/authorize?client_id=1540670666892644392&permissions=1101927672918&integration_type=0&scope=bot+applications.commands" target="_blank" rel="noopener" class="btn btn-primary">إضافة البوت لسيرفرك</a>
-    <a href="dashboard.html" class="btn btn-secondary">لوحة التحكم</a>
-  <a href="premium.html" class="btn btn-secondary">مميزات Prime 💎</a>
-  <a href="commands.html" class="btn btn-secondary">دليل الأوامر</a>
-    <a href="privacy-policy.html" class="btn btn-secondary">سياسة الخصوصية</a>
-  </div>
-</section>
-
+<div class="starfield"></div><div class="bg-glow"></div>
+<nav><a href="index.html" class="brand"><img src="bot-avatar.png" alt="Cosmic Galaxy" class="brand-orb"><span>Cosmic Galaxy</span></a><ul class="nav-links" id="navLinks"></ul></nav>
+<section class="hero"><img src="bot-avatar.png" alt="Cosmic Galaxy" class="hero-orb"><h1 id="heroTitle"></h1><p id="heroDesc"></p><div class="btn-row" id="heroButtons"></div></section>
 <div class="wrap">
-  <div class="feature-card" style="margin-bottom:20px;text-align:center"><h2><span id="serverCount">—</span> سيرفر متصل 🌌</h2><p>أعضاء في مجرة Cosmic Galaxy: <strong id="memberCount">—</strong></p><small>الأرقام من آخر مزامنة للبوت.</small></div>
-  <div class="features">
-    <div class="feature-card">
-      <span class="emoji">🌌</span>
-      <h3>اقتصاد عالمي</h3>
-      <p>عملة المجرات تربط كل السيرفرات، وعملة الغبار النجمي خاصة بكل سيرفر لوحده.</p>
-    </div>
-    <div class="feature-card">
-      <span class="emoji">🎫</span>
-      <h3>نظام تذاكر</h3>
-      <p>تذاكر دعم خاصة تُفتح وتُغلق بضغطة زر، بدون أي إعداد يدوي معقد.</p>
-    </div>
-    <div class="feature-card">
-      <span class="emoji">🛡️</span>
-      <h3>إدارة شاملة</h3>
-      <p>كيك، بان، رتب، رومات، تحذيرات — كل أدوات الإشراف اللي محتاجها.</p>
-    </div>
-    <div class="feature-card">
-      <span class="emoji">👋</span>
-      <h3>ترحيب ووداع</h3>
-      <p>رسائل تلقائية مخصصة لكل عضو جديد، مع رتبة تلقائية لو حبيت.</p>
-    </div>
-  
-    <div class="feature-card"><span class="emoji">🎮</span><h3>ألعاب وتحديات</h3><p>لعبة العدّ، مهام أسبوعية، وإنجازات تكافئ نشاط الأعضاء بالمجرات.</p></div>
-    <div class="feature-card"><span class="emoji">💎</span><h3>نظام Prime</h3><p>مزايا Premium، وصول مبكر للبيتا، وتجربة مميزات جديدة قبل الإطلاق العام.</p></div>
-    <div class="feature-card"><span class="emoji">🖥️</span><h3>لوحة تحكم</h3><p>إدارة إعدادات السيرفر من لوحة ويب مع تسجيل الدخول بحساب Discord.</p></div>
-  </div>
+<div class="feature-card" style="margin-bottom:20px;text-align:center"><h2><span id="serverCount">—</span> <span id="serverLabel"></span> 🌌</h2><p><span id="memberLabel"></span> <strong id="memberCount">—</strong></p><small id="statsNote"></small></div>
+<div class="features" id="features"></div>
+<div class="feature-card" style="margin-top:20px"><h2 id="commandsTitle"></h2><p id="commandsText"></p></div>
+<div class="feature-card" style="margin-top:18px"><h2 id="faqTitle"></h2><div id="faq"></div></div>
 </div>
-
-<section class="wrap" style="padding-top:24px;padding-bottom:48px">
-  <div class="feature-card">
-    <h2>أوامر تبدأ بيها</h2>
-    <p>!daily — مكافأة يومية · !balance — رصيدك · !missions — المهام الأسبوعية · !achievements — إنجازاتك · !beta — مميزات البيتا</p>
-  </div>
-  <div class="feature-card" style="margin-top:18px">
-    <h2>أسئلة شائعة</h2>
-    <p><strong>هل البوت محتاج Administrator؟</strong><br>لا، رابط الإضافة بيطلب صلاحيات محددة بدل صلاحية Administrator الكاملة.</p>
-    <p><strong>هل المجرات فلوس حقيقية؟</strong><br>لا، دي عملة افتراضية داخل اللعبة فقط.</p>
-    <p><strong>إزاي أظبط السيرفر؟</strong><br>ضيف البوت، وبعدها افتح لوحة التحكم وسجّل دخولك بـ Discord.</p>
-  </div>
-</section>
-
-<footer>
-  <p>© 2026 Cosmic Galaxy. جميع الحقوق محفوظة. | <a href="privacy-policy.html">سياسة الخصوصية</a> · <a href="terms-of-service.html">شروط الخدمة</a></p>
-</footer>
-
+<footer id="footer"></footer>
 <script>
-fetch("/api/public/stats").then(r=>r.ok?r.json():Promise.reject()).then(data=>{
- const format=n=>Number(n||0).toLocaleString("ar-EG");
- const servers=document.getElementById("serverCount"),members=document.getElementById("memberCount");
- if(servers)servers.textContent=format(data.guild_count);
- if(members)members.textContent=format(data.member_count);
-}).catch(()=>{});
-</script>
-</body>
-</html>
+const copy={
+ar:{
+nav:[["الرئيسية","index.html"],["الأوامر","commands.html"],["Prime 💎","premium.html"],["لوحة التحكم","dashboard.html"],["سياسة الخصوصية","privacy-policy.html"],["شروط الخدمة","terms-of-service.html"]],
+lang:"EN 🌐",langHref:"index.html?lang=en",heroTitle:"سيرفرك... بيبقى مجرة 🌌",heroDesc:"اقتصاد، ألعاب، تذاكر دعم، حماية، ومستويات — كل اللي يحتاجه مجتمعك في بوت واحد.",
+buttons:[["إضافة البوت لسيرفرك","https://discord.com/oauth2/authorize?client_id=1540670666892644392&permissions=1101927672918&integration_type=0&scope=bot+applications.commands","primary"],["لوحة التحكم","dashboard.html","secondary"],["دليل الأوامر","commands.html","secondary"],["مميزات Prime 💎","premium.html","secondary"]],
+serverLabel:"سيرفر متصل",memberLabel:"أعضاء في مجرة Cosmic Galaxy:",statsNote:"الأرقام من آخر مزامنة للبوت.",
+features:[
+["🌌","اقتصاد عالمي","عملة المجرات تربط كل السيرفرات، والغبار النجمي خاص بكل سيرفر."],
+["🎫","نظام تذاكر","تذاكر دعم خاصة، أرشيف transcripts، ومساعد FAQ بإجابات إدارة السيرفر."],
+["🛡️","إدارة وحماية","أدوات إشراف، سجل أحداث، فلتر عربي وفرانكو، وحماية Anti-raid اختيارية."],
+["👋","ترحيب ووداع","رسائل تلقائية مخصصة للأعضاء الجدد، مع قوالب سيرفر جاهزة."],
+["🎮","ألعاب وتحديات","XP ومستويات، مهام أسبوعية، إنجازات، Pomodoro، وحروب مجرات بين السيرفرات."],
+["🪐","كواكب وسفن","امتلك كوكبًا وطوّر سفينتك واجمع Stardust من الإنتاج المتراكم."],
+["🖥️","لوحة تحكم","إعدادات السيرفر، مستويات، سجل، حماية، FAQ، وترتيب عام اختياري."]
+],
+commandsTitle:"أوامر تبدأ بيها",commandsText:"!balance / !daily / !work / !missions / !achievements / !planet / !pomodoro — افتح دليل الأوامر لمعرفة الصيغ والصلاحيات.",
+faqTitle:"أسئلة شائعة",
+faq:[["هل البوت محتاج Administrator؟","لا، رابط الإضافة بيطلب صلاحيات محددة بدل Administrator الكامل."],["هل المجرات فلوس حقيقية؟","لا، Galaxy عملة افتراضية داخل اللعبة فقط."],["إزاي أحمي السيرفر؟","حدد قناة سجل الإدارة، وبعدها أضف كلمات الفلتر وفعّل Automod أو Anti-raid من لوحة التحكم."],["هل الترتيب العام ظاهر للجميع؟","لا، إدارة السيرفر لازم تفعّل نشر الـ Leaderboard بنفسها."]],
+footer:"© 2026 Cosmic Galaxy · سياسة الخصوصية · شروط الخدمة"
+},
+en:{
+nav:[["Home","index.html?lang=en"],["Commands","commands-en.html"],["Prime 💎","premium-en.html"],["Dashboard","dashboard.html"],["Privacy","privacy-policy-en.html"],["Terms","terms-of-service-en.html"]],
+lang:"AR 🌐",langHref:"index.html?lang=ar",heroTitle:"Your server... becomes a galaxy 🌌",heroDesc:"Economy, games, support tickets, protection and levels — everything your community needs in one bot.",
+buttons:[["Add to your server","https://discord.com/oauth2/authorize?client_id=1540670666892644392&permissions=1101927672918&integration_type=0&scope=bot+applications.commands","primary"],["Dashboard","dashboard.html","secondary"],["Command Guide","commands-en.html","secondary"],["Prime Features 💎","premium-en.html","secondary"]],
+serverLabel:"connected servers",memberLabel:"Members across Cosmic Galaxy:",statsNote:"Counts reflect the bot's latest sync.",
+features:[
+["🌌","Global Economy","Galaxies is shared across servers, while Stardust belongs to each server."],
+["🎫","Ticket System","Private support tickets, transcript archive and an FAQ helper using server-approved answers."],
+["🛡️","Moderation & Safety","Moderation tools, audit events, Arabic/Franco filtering and opt-in Anti-raid."],
+["👋","Welcome & Leave","Custom automatic messages for new members, plus starter server templates."],
+["🎮","Games & Challenges","XP levels, weekly missions, achievements, Pomodoro and cross-server Galaxy Wars."],
+["🪐","Planets & Ships","Own a planet, upgrade your ship and collect accumulated Stardust production."],
+["🖥️","Dashboard","Server settings, levels, logs, safety, FAQ and an optional public leaderboard."]
+],
+commandsTitle:"Quick Commands",commandsText:"!balance / !daily / !work / !missions / !achievements / !planet / !pomodoro — open the command guide for syntax and required permissions.",
+faqTitle:"FAQ",
+faq:[["Does the bot need Administrator?","No. The invite requests selected permissions instead of full Administrator access."],["Are Galaxies real money?","No. Galaxy is a virtual in-game currency only."],["How do I protect my server?","Set an audit log channel, add filter terms, then enable Automod or Anti-raid in the dashboard."],["Is the public leaderboard enabled by default?","No. Server admins must explicitly enable public leaderboard sharing."]],
+footer:"© 2026 Cosmic Galaxy · Privacy Policy · Terms of Service"
+}};
+const lang=new URLSearchParams(location.search).get("lang")==="en"?"en":"ar";
+const c=copy[lang];document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";
+const nav=document.getElementById("navLinks");
+c.nav.forEach(item=>{const li=document.createElement("li"),a=document.createElement("a");a.href=item[1];a.textContent=item[0];li.appendChild(a);nav.appendChild(li);});
+const switchLi=document.createElement("li"),switchA=document.createElement("a");switchA.href=c.langHref;switchA.className="lang-switch";switchA.textContent=c.lang;switchLi.appendChild(switchA);nav.appendChild(switchLi);
+document.getElementById("heroTitle").textContent=c.heroTitle;document.getElementById("heroDesc").textContent=c.heroDesc;
+const buttons=document.getElementById("heroButtons");c.buttons.forEach(item=>{const a=document.createElement("a");a.href=item[1];a.className="btn btn-"+item[2];a.textContent=item[0];if(item[1].startsWith("https://")){a.target="_blank";a.rel="noopener noreferrer";}buttons.appendChild(a);});
+document.getElementById("serverLabel").textContent=c.serverLabel;document.getElementById("memberLabel").textContent=c.memberLabel;document.getElementById("statsNote").textContent=c.statsNote;
+const features=document.getElementById("features");c.features.forEach(item=>{const card=document.createElement("div");card.className="feature-card";const emoji=document.createElement("span");emoji.className="emoji";emoji.textContent=item[0];const title=document.createElement("h3");title.textContent=item[1];const desc=document.createElement("p");desc.textContent=item[2];card.append(emoji,title,desc);features.appendChild(card);});
+document.getElementById("commandsTitle").textContent=c.commandsTitle;document.getElementById("commandsText").textContent=c.commandsText;document.getElementById("faqTitle").textContent=c.faqTitle;
+const faq=document.getElementById("faq");c.faq.forEach(item=>{const p=document.createElement("p"),strong=document.createElement("strong");strong.textContent=item[0];p.appendChild(strong);p.appendChild(document.createElement("br"));p.appendChild(document.createTextNode(item[1]));faq.appendChild(p);});
+document.getElementById("footer").textContent=c.footer;
+fetch("/api/public/stats").then(r=>r.ok?r.json():Promise.reject()).then(data=>{const format=n=>Number(n||0).toLocaleString(lang==="ar"?"ar-EG":"en-US");document.getElementById("serverCount").textContent=format(data.guild_count);document.getElementById("memberCount").textContent=format(data.member_count);}).catch(()=>{});
+</script></body></html>
