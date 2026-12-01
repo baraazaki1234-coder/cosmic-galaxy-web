@@ -90,3 +90,11 @@ footer{color:#747e96}
 /* Prevent pointer/touch focus from leaving the browser-default blue box; keep a clear keyboard focus ring. */
 :focus:not(:focus-visible){outline:none!important;box-shadow:none!important}
 @media(hover:none){button:focus,a:focus,input:focus,select:focus,textarea:focus{outline:none!important;box-shadow:none!important}}
+
+/* Final focus treatment: suppress pointer/touch focus boxes, preserve keyboard navigation. */
+:where(button,a,select,input,textarea):focus:not(:focus-visible){outline:none!important;box-shadow:none!important}
+:where(button,a,select,input,textarea):focus-visible{outline:2px solid #a78bfa!important;outline-offset:3px!important;box-shadow:0 0 0 3px #a78bfa20!important}
+@media(hover:none){
+  :where(button,a,select,input,textarea):focus:not(:focus-visible){outline:none!important;box-shadow:none!important}
+  :where(button,a,select,input,textarea):focus-visible{outline:2px solid #a78bfa!important;outline-offset:3px!important}
+}
