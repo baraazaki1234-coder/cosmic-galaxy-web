@@ -2,16 +2,17 @@
 
 The website now includes a dashboard frontend and a FastAPI backend. The backend serves the existing site and dashboard from the same HTTPS origin, handles Discord OAuth2 login, checks Discord `Manage Server` / `Administrator` permissions, and stores per-guild dashboard settings in MongoDB.
 
-## Deploy on Render
-1. Open Render and create a new **Blueprint** from repository `baraazaki1234-coder/cosmic-galaxy-web` (branch `main`). Render reads `render.yaml`.
-2. Add the required environment values when prompted:
-   - `MONGO_URI`: the Atlas connection string (keep private).
-   - `DISCORD_CLIENT_SECRET`: Discord Developer Portal → your application → OAuth2 → Client Secret.
-3. In Discord Developer Portal → OAuth2 → Redirects, add this exact URL:
-   `https://cosmic-galaxy-dashboard.onrender.com/api/auth/callback`
-4. Deploy. The service serves the website at its Render URL and the dashboard at `/dashboard.html`.
+## Production on Vercel
+The live website is served from `https://cosmic-galaxy-web.vercel.app/` and the dashboard is `/dashboard.html`. The Vercel project is connected to this GitHub repository's `main` branch and deploys on new commits.
 
-If you use a different Render service name or custom domain, update `DISCORD_REDIRECT_URI` in Render and the matching OAuth2 Redirect URI in Discord to the exact same URL.
+### Required Vercel environment variables
+Set these in the Vercel project for Production:
+- `MONGO_URI`: MongoDB Atlas connection string (keep private).
+- `DISCORD_CLIENT_ID`: Discord application ID.
+- `DISCORD_CLIENT_SECRET`: Discord OAuth2 client secret (keep private).
+- `DISCORD_REDIRECT_URI`: exactly `https://cosmic-galaxy-web.vercel.app/api/auth/callback`.
+
+In Discord Developer Portal → OAuth2 → Redirects, add the same exact callback URL. The Vercel variable and Discord redirect must match exactly. Redeploy after changing environment variables. Do not put secrets in frontend files or commit them.
 
 ## Environment variables
 - `MONGO_URI`: same Atlas URI as the Discord bot.
@@ -20,7 +21,7 @@ If you use a different Render service name or custom domain, update `DISCORD_RED
 - `DISCORD_REDIRECT_URI`: exact OAuth callback URL.
 
 ## Bot integration
-The bot repository now publishes its guild list to `cosmic_galaxy.dashboard_meta` and periodically syncs dashboard-managed welcome, leave, and ticket settings from `cosmic_galaxy.dashboard_configs`. It also applies dashboard command aliases and disabled prefix commands. Redeploy the bot from FadeHost after the recent bot commits so the website can identify bot-connected servers.
+The bot repository publishes its guild list to `dashboard_meta` and syncs role/channel snapshots to `dashboard_resources`, then periodically applies dashboard-managed settings from `dashboard_configs`. Restart/redeploy the bot with the latest `main` code so these snapshots are refreshed every 20 seconds; otherwise channel and role dropdowns may show a stale-data warning.
 
 Supported live controls in this first integration:
 - Welcome and leave messages (channel ID and message).
