@@ -409,6 +409,60 @@ async def update_moderation_case(request: Request, guild_id: str, case_id: str, 
         raise HTTPException(404, "Case not found")
     return {"ok": True, "status": status}
 
+@app.get("/api/guilds/{guild_id}/moderation-center")
+async def get_moderation_center(request: Request, guild_id: str):
+    await require_guild_access(request, guild_id)
+    doc = await db["kv_store"].find_one({"_id": "moderation_center"})
+    configs = (doc or {}).get("data", {})
+    return {"config": configs.get(str(guild_id), {})}
+
+
+@app.put("/api/guilds/{guild_id}/moderation-center")
+async def put_moderation_center(request: Request, guild_id: str):
+    origin = request.headers.get("origin")
+    if origin and urlparse(origin).netloc != request.headers.get("host"):
+        raise HTTPException(403, "Origin check failed")
+    session, guild = await require_guild_access(request, guild_id)
+    payload = await request.json()
+    config = payload.get("config")
+    if not isinstance(config, dict) or len(str(config)) > 60000:
+        raise HTTPException(400, "Invalid moderation configuration")
+    allowed_modes = {"off", "observe", "enforce"}
+    allowed_actions = {"warn", "delete_warn", "timeout", "kick", "ban", "delete_timeout"}
+    rules = config.get("rules", {})
+    if not isinstance(rules, dict) or len(rules) > 30:
+        raise HTTPException(400, "Invalid moderation rules")
+    for name, rule in rules.items():
+        if not isinstance(name, str) or not isinstance(rule, dict):
+            raise HTTPException(400, "Invalid moderation rule")
+        if rule.get("mode", "off") not in allowed_modes or rule.get("action", "warn") not in allowed_actions:
+            raise HTTPException(400, "Invalid rule mode or action")
+        if "duration" in rule and (not isinstance(rule["duration"], int) or not 0 <= rule["duration"] <= 2419200):
+            raise HTTPException(400, "Invalid rule duration")
+    config["updated_at"] = int(time.time())
+    config["updated_by"] = session["user"]["id"]
+    await db["kv_store"].update_one(
+        {"_id": "moderation_center"},
+        {"$set": {f"data.{guild_id}": config}},
+        upsert=True,
+    )
+    return {"ok": True, "config": config}
+
+
+@app.get("/api/guilds/{guild_id}/moderation-center/cases")
+async def get_moderation_center_cases(request: Request, guild_id: str, member_id: str = "", rule: str = "", limit: int = 50):
+    await require_guild_access(request, guild_id)
+    doc = await db["kv_store"].find_one({"_id": "moderation_cases"})
+    rows = ((doc or {}).get("data", {}) or {}).get(str(guild_id), [])
+    limit = max(1, min(int(limit), 200))
+    if member_id:
+        rows = [row for row in rows if str(row.get("target_id")) == member_id]
+    if rule:
+        rows = [row for row in rows if str(row.get("rule")) == rule]
+    rows = sorted(rows, key=lambda row: int(row.get("created_at", 0)), reverse=True)[:limit]
+    return {"cases": rows}
+
+
 @app.get("/api/guilds/{guild_id}/config")
 async def get_config(request: Request, guild_id: str):
     await require_guild_access(request, guild_id)
