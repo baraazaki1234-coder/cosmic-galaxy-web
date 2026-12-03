@@ -380,10 +380,10 @@ async def guild_resources(request: Request, guild_id: str):
 @app.get("/api/guilds/{guild_id}/cases")
 async def get_moderation_cases(request: Request, guild_id: str, status: str = "all"):
     await require_guild_access(request, guild_id)
-    query = {"guild_id": guild_id}
+    legacy_query = {"guild_id": guild_id}
     if status in ("open", "reviewed", "ignored"):
-        query["status"] = status
-    cursor = db["moderation_cases"].find(query, {"guild_id": 0}).sort("created_at", -1).limit(50)
+        legacy_query["status"] = status
+    cursor = db["moderation_cases"].find(legacy_query, {"guild_id": 0}).sort("created_at", -1).limit(50)
     cases = []
     async for doc in cursor:
         cases.append({
@@ -392,8 +392,25 @@ async def get_moderation_cases(request: Request, guild_id: str, status: str = "a
             "description": str(doc.get("description", ""))[:3000],
             "created_at": int(doc.get("created_at", 0)),
             "status": str(doc.get("status", "open")),
+            "source": "legacy",
         })
-    return {"cases": cases}
+    center_doc = await db["kv_store"].find_one({"_id": "moderation_cases"})
+    center_rows = ((center_doc or {}).get("data", {}) or {}).get(str(guild_id), [])
+    for row in center_rows:
+        row_status = str(row.get("status", "applied"))
+        if status != "all" and row_status != status and not (status == "open" and row_status == "pending_review"):
+            continue
+        cases.append({
+            "id": str(row.get("id", "")),
+            "title": f"{row.get('rule', 'Moderation')} · {row.get('action', 'case')}",
+            "description": f"Target: {row.get('target_name', row.get('target_id'))} ({row.get('target_id')})\nReason: {row.get('reason', '')}\nStatus: {row_status}\nCase ID: {row.get('id')}",
+            "created_at": int(row.get("created_at", 0)),
+            "status": "open" if row_status == "pending_review" else row_status,
+            "source": "center",
+        })
+    cases.sort(key=lambda item: item["created_at"], reverse=True)
+    return {"cases": cases[:50]}
+
 
 @app.post("/api/guilds/{guild_id}/cases/{case_id}")
 async def update_moderation_case(request: Request, guild_id: str, case_id: str, payload: dict[str, Any]):
@@ -405,9 +422,22 @@ async def update_moderation_case(request: Request, guild_id: str, case_id: str, 
         {"_id": case_id, "guild_id": guild_id},
         {"$set": {"status": status, "reviewed_at": int(time.time()), "reviewed_by": session["user"]["id"]}},
     )
-    if not result.matched_count:
+    if result.matched_count:
+        return {"ok": True, "status": status}
+    center_doc = await db["kv_store"].find_one({"_id": "moderation_cases"})
+    data = (center_doc or {}).get("data", {})
+    rows = data.get(str(guild_id), [])
+    record = next((row for row in rows if str(row.get("id")) == str(case_id)), None)
+    if not record:
         raise HTTPException(404, "Case not found")
+    record["status"] = status
+    record.setdefault("review", []).append({
+        "by": session["user"]["id"], "at": int(time.time()),
+        "decision": status, "reason": "Reviewed from dashboard",
+    })
+    await db["kv_store"].update_one({"_id": "moderation_cases"}, {"$set": {"data": data}})
     return {"ok": True, "status": status}
+
 
 @app.get("/api/guilds/{guild_id}/moderation-center")
 async def get_moderation_center(request: Request, guild_id: str):
