@@ -683,6 +683,13 @@ async def apply_server_template(request: Request, guild_id: str):
     })
     if not preview:
         raise HTTPException(410, "المعاينة انتهت أو لم تعد صالحة. اعمل معاينة جديدة.")
+    claimed = await db["dashboard_template_previews"].update_one(
+        {"_id": preview_id, "guild_id": str(guild_id), "created_by": str(session["user"]["id"]),
+         "expires_at": {"$gt": int(time.time())}, "used_at": {"$exists": False}},
+        {"$set": {"used_at": int(time.time())}},
+    )
+    if claimed.matched_count != 1:
+        raise HTTPException(409, "المعاينة تم استخدامها بالفعل. اعمل معاينة جديدة.")
     sections = preview["sections"]
     current = await _template_current_snapshot(guild_id, sections)
     if current != preview["before"]:
@@ -734,6 +741,10 @@ async def apply_server_template(request: Request, guild_id: str):
         await _restore_template_backup(backup)
         await db["dashboard_template_backups"].update_one({"_id": backup_id}, {"$set": {"restored": True, "restore_reason": "apply_failed"}})
         raise HTTPException(500, "تعذر تطبيق القالب. حاول مرة أخرى؛ تم استرجاع الإعدادات السابقة إن أمكن.") from exc
+    applied_snapshot = await _template_current_snapshot(guild_id, sections)
+    await db["dashboard_template_backups"].update_one(
+        {"_id": backup_id}, {"$set": {"applied_snapshot": applied_snapshot}},
+    )
     await db["dashboard_template_previews"].delete_one({"_id": preview_id})
     return {"ok": True, "backup_id": backup_id, "template_id": preview["template_id"],
             "message": "تم تطبيق القالب وحفظ نسخة احتياطية. يمكنك التراجع في أي وقت."}
@@ -789,10 +800,27 @@ async def rollback_server_template(request: Request, guild_id: str):
     })
     if not backup:
         raise HTTPException(404, "نسخة الاستعادة غير موجودة أو تم استخدامها بالفعل.")
-    await _restore_template_backup(backup)
+    claimed = await db["dashboard_template_backups"].update_one(
+        {"_id": backup_id, "guild_id": str(guild_id), "restored": {"$ne": True}, "restoring": {"$ne": True}},
+        {"$set": {"restoring": True}},
+    )
+    if claimed.matched_count != 1:
+        raise HTTPException(409, "نسخة الاستعادة قيد التنفيذ أو تم استخدامها بالفعل.")
+    backup = await db["dashboard_template_backups"].find_one({"_id": backup_id, "guild_id": str(guild_id)})
+    try:
+        applied_snapshot = backup.get("applied_snapshot")
+        if applied_snapshot is not None:
+            current = await _template_current_snapshot(guild_id, backup.get("sections", []))
+            if current != applied_snapshot:
+                raise HTTPException(409, "الإعدادات اتغيرت بعد تطبيق القالب. لم نكتب فوق التعديلات الأحدث.")
+        await _restore_template_backup(backup)
+    except Exception:
+        await db["dashboard_template_backups"].update_one({"_id": backup_id}, {"$unset": {"restoring": ""}})
+        raise
     await db["dashboard_template_backups"].update_one(
         {"_id": backup_id}, {"$set": {"restored": True, "restored_at": int(time.time()),
-                                      "restored_by": str((await get_session(request))["user"]["id"])}},
+                                      "restored_by": str((await get_session(request))["user"]["id"])},
+                              "$unset": {"restoring": ""}},
     )
     return {"ok": True, "message": "تمت استعادة الإعدادات السابقة بنجاح."}
 
