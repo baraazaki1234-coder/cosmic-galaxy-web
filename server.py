@@ -377,6 +377,140 @@ async def guild_resources(request: Request, guild_id: str):
     channel_list.sort(key=lambda channel: (channel["type"], channel["position"]))
     return {"roles": safe_roles, "channels": channel_list, "can_manage_roles": can_manage_roles}
 
+
+@app.get("/api/guilds/{guild_id}/health")
+async def guild_health(request: Request, guild_id: str):
+    """Read-only server health report based only on the bot's MongoDB snapshot."""
+    await require_guild_access(request, guild_id)
+    snapshot = await db["dashboard_resources"].find_one({"_id": str(guild_id)})
+    if not snapshot:
+        raise HTTPException(503, "البوت لم يرسل بيانات صحة السيرفر بعد. تأكد أن البوت يعمل ثم أعد المحاولة.")
+    updated_at = float(snapshot.get("updated_at", 0) or 0)
+    age = time.time() - updated_at
+    if updated_at <= 0 or age < 0 or age > 180:
+        raise HTTPException(503, "بيانات السيرفر قديمة. انتظر مزامنة البوت ثم اضغط «أعد الفحص».")
+    config_doc = await db["dashboard_configs"].find_one({"_id": str(guild_id)})
+    config = (config_doc or {}).get("config", {})
+    runtime = snapshot.get("runtime_config") if isinstance(snapshot.get("runtime_config"), dict) else None
+    if runtime is not None:
+        # Runtime state is authoritative: it reflects what the bot is actually using,
+        # including settings configured through bot commands rather than the dashboard.
+        welcome_raw = runtime.get("welcome", {}) if isinstance(runtime.get("welcome", {}), dict) else {}
+        leave_raw = runtime.get("leave", {}) if isinstance(runtime.get("leave", {}), dict) else {}
+        moderation_raw = runtime.get("moderation", {}) if isinstance(runtime.get("moderation", {}), dict) else {}
+        tickets_raw = runtime.get("tickets", {}) if isinstance(runtime.get("tickets", {}), dict) else {}
+        roles_raw = runtime.get("roles", {}) if isinstance(runtime.get("roles", {}), dict) else {}
+        welcome = {"enabled": bool(welcome_raw), "channel_id": welcome_raw.get("channel_id", "")}
+        leave = {"enabled": bool(leave_raw), "channel_id": leave_raw.get("channel_id", "")}
+        moderation = {"log_channel_id": moderation_raw.get("log_channel_id", "")}
+        tickets = {"enabled": bool(tickets_raw), "category_id": tickets_raw.get("category_id", "")}
+        roles_config = {"autorole_id": roles_raw.get("autorole_id", "")}
+    else:
+        # Compatibility with snapshots produced by older bot versions.
+        welcome = config.get("welcome", {}) if isinstance(config.get("welcome", {}), dict) else {}
+        leave = config.get("leave", {}) if isinstance(config.get("leave", {}), dict) else {}
+        moderation = config.get("moderation", {}) if isinstance(config.get("moderation", {}), dict) else {}
+        tickets = config.get("tickets", {}) if isinstance(config.get("tickets", {}), dict) else {}
+        roles_config = config.get("roles", {}) if isinstance(config.get("roles", {}), dict) else {}
+    roles = snapshot.get("roles", []) if isinstance(snapshot.get("roles", []), list) else []
+    channels = snapshot.get("channels", []) if isinstance(snapshot.get("channels", []), list) else []
+    role_by_id = {str(item.get("id")): item for item in roles if isinstance(item, dict) and item.get("id")}
+    channel_by_id = {str(item.get("id")): item for item in channels if isinstance(item, dict) and item.get("id")}
+    try:
+        bot_permissions = int(snapshot.get("bot_permissions", "0") or 0)
+    except (TypeError, ValueError):
+        bot_permissions = 0
+    bot_top_position = int(snapshot.get("bot_top_position", 0) or 0)
+    PERM_MANAGE_CHANNELS = 1 << 4
+    PERM_MANAGE_ROLES = 1 << 28
+    checks = []
+
+    def add_check(check_id, title, severity, message, fix_page=None, fix_label="فتح الإعدادات"):
+        checks.append({"id": check_id, "title": title, "severity": severity, "message": message,
+                       "fix_page": fix_page, "fix_label": fix_label if fix_page else None})
+
+    autorole_id = str(roles_config.get("autorole_id", "") or "").strip()
+    if not autorole_id:
+        add_check("autorole_hierarchy", "رتبة Autorole", "green", "لا توجد رتبة تلقائية محددة حاليًا.", "roles")
+    else:
+        autorole = role_by_id.get(autorole_id)
+        if not autorole:
+            add_check("autorole_hierarchy", "رتبة Autorole", "red", "الرتبة المحددة غير موجودة في بيانات السيرفر. ربما حُذفت؛ اختر رتبة أخرى.", "roles")
+        elif bool(autorole.get("managed", False)):
+            add_check("autorole_hierarchy", "رتبة Autorole", "red", "هذه رتبة مُدارة بواسطة Discord أو تكامل آخر ولا يستطيع البوت توزيعها. اختر رتبة عادية.", "roles")
+        elif not (bot_permissions & PERM_MANAGE_ROLES):
+            add_check("autorole_hierarchy", "رتبة Autorole", "red", "البوت لا يملك Manage Roles، لذلك لن يستطيع إعطاء الرتبة للأعضاء الجدد.", "roles")
+        elif int(autorole.get("position", 0) or 0) >= bot_top_position:
+            add_check("autorole_hierarchy", "ترتيب رتبة Autorole", "red", "رتبة Autorole أعلى من رتبة البوت أو في نفس مستواها. ارفع رتبة Cosmic Galaxy فوقها.", "roles")
+        else:
+            add_check("autorole_hierarchy", "رتبة Autorole", "green", "الرتبة موجودة، ورتبة البوت أعلى منها ولديه Manage Roles.", "roles")
+
+    def check_configured_channel(check_id, title, enabled, channel_id, page):
+        channel_id = str(channel_id or "").strip()
+        if not enabled and not channel_id:
+            add_check(check_id, title, "green", "النظام غير مفعّل ولم يتم تحديد قناة.")
+            return
+        if not channel_id:
+            add_check(check_id, title, "red", "النظام مفعّل لكن لم يتم تحديد قناة.", page)
+            return
+        channel = channel_by_id.get(channel_id)
+        if not channel:
+            add_check(check_id, title, "red", "القناة المحددة غير موجودة في آخر مزامنة. ربما حُذفت أو لم تعد متاحة.", page)
+            return
+        if "bot_view_channel" not in channel or channel.get("bot_view_channel") is None:
+            add_check(check_id, title, "yellow", "القناة موجودة، لكن بيانات رؤية البوت لها غير متاحة بعد. حدّث البوت وانتظر المزامنة.", page)
+            return
+        if not channel.get("bot_view_channel"):
+            add_check(check_id, title, "red", "البوت لا يستطيع مشاهدة هذه القناة. راجع صلاحيات View Channel.", page)
+            return
+        if int(channel.get("type", -1)) in (0, 5):
+            if "bot_send_messages" not in channel or channel.get("bot_send_messages") is None:
+                add_check(check_id, title, "yellow", "البوت يستطيع رؤية القناة، لكن بيانات صلاحية الإرسال غير متاحة بعد. حدّث البوت.", page)
+                return
+            if not channel.get("bot_send_messages"):
+                add_check(check_id, title, "red", "البوت يستطيع رؤية القناة لكنه لا يستطيع إرسال الرسائل فيها. فعّل Send Messages.", page)
+                return
+        add_check(check_id, title, "green", "القناة موجودة والبوت يستطيع الوصول إليها واستخدامها.", page)
+
+    check_configured_channel("welcome_channel", "قناة الترحيب", bool(welcome.get("enabled")), welcome.get("channel_id", ""), "welcome")
+    check_configured_channel("leave_channel", "قناة الوداع", bool(leave.get("enabled")), leave.get("channel_id", ""), "welcome")
+    log_channel = moderation.get("log_channel_id", "")
+    check_configured_channel("log_channel", "قناة السجلات", bool(log_channel), log_channel, "moderation")
+
+    missing_permissions = []
+    if autorole_id and not (bot_permissions & PERM_MANAGE_ROLES):
+        missing_permissions.append("Manage Roles")
+    if bool(tickets.get("enabled")) and not (bot_permissions & PERM_MANAGE_CHANNELS):
+        missing_permissions.append("Manage Channels")
+    if missing_permissions:
+        add_check("bot_permissions", "صلاحيات البوت المطلوبة", "red", "البوت ينقصه: " + "، ".join(missing_permissions) + ". فعّل الصلاحيات المطلوبة من إعدادات رتبة البوت في Discord.", "roles" if "Manage Roles" in missing_permissions else "tickets")
+    else:
+        add_check("bot_permissions", "صلاحيات البوت المطلوبة", "green", "كل الصلاحيات الإدارية المطلوبة للأنظمة المفعّلة متوفرة.")
+
+    if not bool(tickets.get("enabled")):
+        add_check("ticket_category", "فئة نظام التذاكر", "green", "نظام التذاكر غير مفعّل.")
+    else:
+        category_id = str(tickets.get("category_id", "") or "").strip()
+        category = channel_by_id.get(category_id) if category_id else None
+        if not category_id:
+            add_check("ticket_category", "فئة نظام التذاكر", "red", "نظام التذاكر مفعّل لكن لم يتم اختيار فئة (Category).", "tickets")
+        elif not category or int(category.get("type", -1)) != 4:
+            add_check("ticket_category", "فئة نظام التذاكر", "red", "الفئة المحددة محذوفة أو لم تعد Category صالحة. اختر فئة موجودة.", "tickets")
+        elif category.get("bot_view_channel") is False:
+            add_check("ticket_category", "فئة نظام التذاكر", "red", "البوت لا يستطيع مشاهدة فئة التذاكر. راجع صلاحية View Channel.", "tickets")
+        elif category.get("bot_view_channel") is None:
+            add_check("ticket_category", "فئة نظام التذاكر", "yellow", "الفئة موجودة، لكن صلاحية رؤية البوت غير متاحة في المزامنة الحالية. حدّث البوت.", "tickets")
+        else:
+            add_check("ticket_category", "فئة نظام التذاكر", "green", "فئة التذاكر موجودة والبوت يستطيع الوصول إليها.", "tickets")
+
+    summary = {"red": sum(1 for x in checks if x["severity"] == "red"),
+               "yellow": sum(1 for x in checks if x["severity"] == "yellow"),
+               "green": sum(1 for x in checks if x["severity"] == "green"),
+               "total": len(checks)}
+    return {"guild_id": str(guild_id), "updated_at": updated_at, "age_seconds": int(age),
+            "health_schema_version": int(snapshot.get("health_schema_version", 0) or 0),
+            "summary": summary, "checks": checks}
+
 @app.get("/api/guilds/{guild_id}/cases")
 async def get_moderation_cases(request: Request, guild_id: str, status: str = "all"):
     await require_guild_access(request, guild_id)
@@ -942,7 +1076,7 @@ PUBLIC_FILES = {
     "/", "/index.html", "/index-en.html", "/dashboard.html", "/admin.html",
     "/profile.html", "/privacy-policy.html", "/privacy-policy-en.html",
     "/terms-of-service.html", "/terms-of-service-en.html", "/style.css",
-    "/dashboard.css", "/dashboard.js", "/admin.js", "/profile.css",
+    "/dashboard.css", "/dashboard.js", "/health-check.css", "/health-check.js", "/admin.js", "/profile.css",
     "/profile.js", "/bot-avatar.png", "/premium.html", "/premium-en.html", "/commands.html", "/commands-en.html", "/server.html",
 }
 _RATE_BUCKETS: dict[str, list[float]] = {}

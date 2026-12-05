@@ -1,0 +1,15 @@
+/* Cosmic Galaxy server health page */
+.health-toolbar{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:20px;margin-bottom:16px;border:1px solid rgba(167,139,250,.16);border-radius:16px;background:linear-gradient(120deg,rgba(139,110,242,.12),rgba(17,22,37,.72))}
+.health-toolbar p{margin:7px 0;color:#c7cce0;line-height:1.7}.health-toolbar small{color:#8f9bb4;font-size:.78rem}.health-toolbar .primary-action{width:auto;min-width:125px;padding:0 18px}
+.health-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.health-stat{display:flex;align-items:center;gap:12px;padding:16px;border:1px solid #ffffff10;border-radius:15px;background:linear-gradient(145deg,#171d30,#121827)}
+.health-stat strong{font-size:1.8rem;line-height:1;font-variant-numeric:tabular-nums}.health-stat span{color:#aab2c8;font-size:.84rem}
+.health-stat-red strong{color:#ff8298}.health-stat-yellow strong{color:#ffc978}.health-stat-green strong{color:#79d9a7}
+.health-check-list{display:grid;gap:11px}.health-check{padding:17px 18px;border:1px solid #ffffff12;border-right:3px solid #79d9a7;border-radius:15px;background:linear-gradient(145deg,#171d30,#121827)}
+.health-check h3{margin:0;font-size:1rem;color:#f2f1ff}.health-check p{margin:10px 0 0;color:#aeb6ca;line-height:1.8;font-size:.9rem}
+.health-check-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.health-severity{flex:0 0 auto;color:#b8c0d4;font-size:.78rem}
+.health-red{border-right-color:#ff718d;background:linear-gradient(110deg,rgba(255,87,121,.07),#141827 58%)}
+.health-yellow{border-right-color:#ffc46e;background:linear-gradient(110deg,rgba(255,196,110,.06),#141827 58%)}.health-green{border-right-color:#70d6a0}
+.health-fix{margin-top:12px;padding:8px 12px;border:1px solid rgba(167,139,250,.28);border-radius:10px;background:rgba(139,110,242,.12);color:#d6caff;font:inherit;font-size:.82rem;font-weight:600;cursor:pointer}.health-fix:hover{background:rgba(139,110,242,.22)}
+.health-loading,.health-error{padding:22px;line-height:1.8}.health-error{border-color:rgba(255,113,141,.3)}
+@media(max-width:620px){.health-toolbar{align-items:stretch;flex-direction:column;padding:16px}.health-toolbar .primary-action{width:100%}.health-summary{gap:8px}.health-stat{align-items:flex-start;flex-direction:column;gap:7px;padding:12px 10px}.health-stat strong{font-size:1.5rem}.health-stat span{font-size:.72rem}.health-check{padding:14px}.health-check-head{align-items:flex-start;flex-direction:column;gap:7px}.health-severity{font-size:.75rem}}
