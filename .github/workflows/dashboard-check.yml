@@ -11,6 +11,8 @@ on:
       - "dashboard.js"
       - "dashboard.html"
       - "dashboard.css"
+      - "server-templates.js"
+      - "server-templates.css"
       - "requirements-web.txt"
       - ".github/workflows/dashboard-check.yml"
   pull_request:
@@ -19,6 +21,8 @@ on:
       - "dashboard.js"
       - "dashboard.html"
       - "dashboard.css"
+      - "server-templates.js"
+      - "server-templates.css"
       - "requirements-web.txt"
       - ".github/workflows/dashboard-check.yml"
 
@@ -36,5 +40,7 @@ jobs:
       - name: Check Python syntax
         run: python -m py_compile server.py user_system.py
       - name: Check JavaScript syntax
-        run: node --check dashboard.js
+        run: |
+          node --check dashboard.js
           node --check profile.js
+          node --check server-templates.js

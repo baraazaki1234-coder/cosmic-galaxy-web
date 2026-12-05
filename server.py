@@ -1,4 +1,5 @@
 import os
+import copy
 import asyncio
 import hashlib
 import re
@@ -530,6 +531,301 @@ def normalize_safety_word(value: str) -> str:
     return value
 
 
+
+# Server templates are previewed server-side, backed up before writes, and reversible.
+SERVER_TEMPLATE_CATALOG = {
+    "gaming": {
+        "name": "سيرفر ألعاب",
+        "description": "تفاعل أسرع ورسائل بطابع الألعاب وحماية من السبام والمنشن الجماعي.",
+        "welcome_message": "🎮 أهلًا {user} في {server}! جهّز لعبتك وشاركنا مغامرتك.",
+        "levels": {"enabled": True, "xp_min": 18, "xp_max": 28, "cooldown_seconds": 45, "announce_level_up": True},
+        "moderation": {"anti_spam": True, "anti_link": False, "anti_mention_spam": True},
+    },
+    "community": {
+        "name": "سيرفر مجتمعي",
+        "description": "إعداد متوازن يشجع المشاركة ويحافظ على نقاش مريح.",
+        "welcome_message": "🌌 نورت مجتمعنا يا {user}! سعيدين بوجودك في {server}.",
+        "levels": {"enabled": True, "xp_min": 15, "xp_max": 25, "cooldown_seconds": 60, "announce_level_up": True},
+        "moderation": {"anti_spam": True, "anti_link": False, "anti_mention_spam": True},
+    },
+    "educational": {
+        "name": "سيرفر تعليمي",
+        "description": "تقدم أهدأ للمستويات ورسائل تشجع على السؤال والتعلم.",
+        "welcome_message": "📚 أهلًا {user} في {server}! اسأل وتعلّم وشاركنا استفادتك.",
+        "levels": {"enabled": True, "xp_min": 10, "xp_max": 18, "cooldown_seconds": 90, "announce_level_up": True},
+        "moderation": {"anti_spam": True, "anti_link": False, "anti_mention_spam": True},
+    },
+}
+TEMPLATE_SECTIONS = {"welcome", "roles", "levels", "moderation"}
+
+
+async def _template_current_snapshot(guild_id: str, sections: list[str]):
+    config_doc = await db["dashboard_configs"].find_one({"_id": str(guild_id)}) or {}
+    config = config_doc.get("config", {}) if isinstance(config_doc.get("config", {}), dict) else {}
+    snapshot = {"config_sections": {}, "managed_sections": list(config_doc.get("managed_sections", []))}
+    for section in sections:
+        if section in {"welcome", "roles", "moderation"}:
+            snapshot["config_sections"][section] = {
+                "exists": section in config,
+                "value": copy.deepcopy(config.get(section)),
+            }
+    if "levels" in sections:
+        doc = await db["kv_store"].find_one({"_id": "community_level_settings"}) or {}
+        data = doc.get("data", {}) if isinstance(doc.get("data", {}), dict) else {}
+        snapshot["levels"] = {"exists": str(guild_id) in data, "value": copy.deepcopy(data.get(str(guild_id)))}
+    if "moderation" in sections:
+        doc = await db["kv_store"].find_one({"_id": "community_modlog"}) or {}
+        data = doc.get("data", {}) if isinstance(doc.get("data", {}), dict) else {}
+        snapshot["community_modlog"] = {"exists": str(guild_id) in data, "value": copy.deepcopy(data.get(str(guild_id)))}
+    return snapshot
+
+
+def _template_build_after(template_id: str, sections: list[str], current: dict, mappings: dict):
+    spec = SERVER_TEMPLATE_CATALOG[template_id]
+    after = {}
+    current_sections = current.get("config_sections", {})
+    if "welcome" in sections:
+        old = current_sections.get("welcome", {}).get("value") or {}
+        channel_id = str(mappings.get("welcome_channel_id") or old.get("channel_id") or "")
+        after["welcome"] = {
+            "enabled": bool(channel_id),
+            "channel_id": channel_id,
+            "message": spec["welcome_message"],
+        }
+    if "roles" in sections:
+        old = current_sections.get("roles", {}).get("value") or {}
+        choice = str(mappings.get("autorole_id", "keep") or "keep")
+        role_id = "" if choice == "none" else (str(old.get("autorole_id", "")) if choice == "keep" else choice)
+        after["roles"] = {"autorole_id": role_id}
+    if "levels" in sections:
+        after["levels"] = copy.deepcopy(spec["levels"])
+    if "moderation" in sections:
+        old = current_sections.get("moderation", {}).get("value") or {}
+        old_modlog = current.get("community_modlog", {}).get("value") or {}
+        old_log = str(old.get("log_channel_id", "") or old_modlog.get("channel_id", "") or "")
+        channel_id = str(mappings.get("log_channel_id") or old_log)
+        after["moderation"] = {
+            "log_channel_id": channel_id,
+            **copy.deepcopy(spec["moderation"]),
+        }
+        after["community_modlog"] = {"channel_id": int(channel_id)} if channel_id.isdigit() else None
+    return after
+
+
+@app.get("/api/guilds/{guild_id}/templates")
+async def list_server_templates(request: Request, guild_id: str):
+    await require_guild_access(request, guild_id)
+    cursor = db["dashboard_template_backups"].find({"guild_id": str(guild_id)}).sort("created_at", -1).limit(10)
+    backups = []
+    async for item in cursor:
+        backups.append({
+            "id": str(item.get("_id", "")),
+            "template_id": item.get("template_id", ""),
+            "created_at": int(item.get("created_at", 0)),
+            "sections": item.get("sections", []),
+            "restored": bool(item.get("restored", False)),
+        })
+    return {"templates": SERVER_TEMPLATE_CATALOG, "backups": backups}
+
+
+@app.post("/api/guilds/{guild_id}/templates/preview")
+async def preview_server_template(request: Request, guild_id: str):
+    await require_guild_access(request, guild_id)
+    await db["dashboard_template_previews"].delete_many({"expires_at": {"$lte": int(time.time())}})
+    payload = await request.json()
+    template_id = str(payload.get("template_id", ""))
+    sections = payload.get("sections", [])
+    mappings = payload.get("mappings", {})
+    if template_id not in SERVER_TEMPLATE_CATALOG:
+        raise HTTPException(422, "القالب المحدد غير معروف.")
+    if not isinstance(sections, list) or not sections or any(not isinstance(x, str) or x not in TEMPLATE_SECTIONS for x in sections):
+        raise HTTPException(422, "اختار جزءًا واحدًا على الأقل من القالب.")
+    sections = list(dict.fromkeys(sections))
+    if not isinstance(mappings, dict):
+        raise HTTPException(422, "إعدادات ربط الرتب والقنوات غير صحيحة.")
+
+    resources = await db["dashboard_resources"].find_one({"_id": str(guild_id)}) or {}
+    role_ids = {str(x.get("id")) for x in resources.get("roles", []) if isinstance(x, dict) and x.get("id")}
+    channel_types = {str(x.get("id")): int(x.get("type", -1)) for x in resources.get("channels", []) if isinstance(x, dict) and x.get("id")}
+    role_choice = str(mappings.get("autorole_id", "keep") or "keep")
+    if "roles" in sections and role_choice not in {"keep", "none"} and role_choice not in role_ids:
+        raise HTTPException(422, "الرتبة المختارة غير موجودة في السيرفر. حدّث قائمة الرتب.")
+    for field in ("welcome_channel_id", "log_channel_id"):
+        value = str(mappings.get(field, "") or "")
+        if value and (value not in channel_types or channel_types[value] not in (0, 5)):
+            raise HTTPException(422, "القناة المختارة غير موجودة أو ليست قناة نصية. حدّث قائمة القنوات.")
+
+    before = await _template_current_snapshot(guild_id, sections)
+    after = _template_build_after(template_id, sections, before, mappings)
+    preview_id = secrets.token_urlsafe(24)
+    await db["dashboard_template_previews"].insert_one({
+        "_id": preview_id, "guild_id": str(guild_id),
+        "created_by": str((await get_session(request))["user"]["id"]),
+        "template_id": template_id, "sections": sections, "mappings": mappings,
+        "before": before, "after": after, "expires_at": int(time.time()) + 900,
+    })
+    return {
+        "preview_id": preview_id, "template_id": template_id,
+        "template_name": SERVER_TEMPLATE_CATALOG[template_id]["name"],
+        "sections": sections, "before": before, "after": after,
+        "expires_in": 900,
+    }
+
+
+@app.post("/api/guilds/{guild_id}/templates/apply")
+async def apply_server_template(request: Request, guild_id: str):
+    session, _ = await require_guild_access(request, guild_id)
+    payload = await request.json()
+    preview_id = str(payload.get("preview_id", ""))
+    preview = await db["dashboard_template_previews"].find_one({
+        "_id": preview_id, "guild_id": str(guild_id),
+        "created_by": str(session["user"]["id"]), "expires_at": {"$gt": int(time.time())},
+    })
+    if not preview:
+        raise HTTPException(410, "المعاينة انتهت أو لم تعد صالحة. اعمل معاينة جديدة.")
+    claimed = await db["dashboard_template_previews"].update_one(
+        {"_id": preview_id, "guild_id": str(guild_id), "created_by": str(session["user"]["id"]),
+         "expires_at": {"$gt": int(time.time())}, "used_at": {"$exists": False}},
+        {"$set": {"used_at": int(time.time())}},
+    )
+    if claimed.matched_count != 1:
+        raise HTTPException(409, "المعاينة تم استخدامها بالفعل. اعمل معاينة جديدة.")
+    sections = preview["sections"]
+    current = await _template_current_snapshot(guild_id, sections)
+    if current != preview["before"]:
+        await db["dashboard_template_previews"].delete_one({"_id": preview_id})
+        raise HTTPException(409, "الإعدادات اتغيرت بعد المعاينة. اعمل معاينة جديدة قبل التطبيق.")
+
+    backup_id = secrets.token_urlsafe(18)
+    backup = {
+        "_id": backup_id, "guild_id": str(guild_id),
+        "created_by": str(session["user"]["id"]),
+        "template_id": preview["template_id"], "sections": sections,
+        "snapshot": current, "created_at": int(time.time()), "restored": False,
+    }
+    # Persist the rollback point before touching any live configuration.
+    await db["dashboard_template_backups"].insert_one(backup)
+    try:
+        config_doc = await db["dashboard_configs"].find_one({"_id": str(guild_id)}) or {}
+        config = copy.deepcopy(config_doc.get("config", {}))
+        managed = list(config_doc.get("managed_sections", []))
+        for section in ("welcome", "roles", "moderation"):
+            if section in sections:
+                config[section] = copy.deepcopy(preview["after"][section])
+                if section not in managed:
+                    managed.append(section)
+        if any(section in sections for section in ("welcome", "roles", "moderation")):
+            clean_config = validate_config(config)
+            await db["dashboard_configs"].update_one(
+                {"_id": str(guild_id)},
+                {"$set": {"config": clean_config, "managed_sections": managed,
+                          "updated_at": int(time.time()), "updated_by": str(session["user"]["id"])}},
+                upsert=True,
+            )
+        if "levels" in sections:
+            doc = await db["kv_store"].find_one({"_id": "community_level_settings"}) or {}
+            data = copy.deepcopy(doc.get("data", {}))
+            data[str(guild_id)] = copy.deepcopy(preview["after"]["levels"])
+            await db["kv_store"].update_one({"_id": "community_level_settings"}, {"$set": {"data": data}}, upsert=True)
+        if "moderation" in sections:
+            doc = await db["kv_store"].find_one({"_id": "community_modlog"}) or {}
+            data = copy.deepcopy(doc.get("data", {}))
+            channel = preview["after"].get("community_modlog")
+            if channel:
+                data[str(guild_id)] = channel
+            else:
+                data.pop(str(guild_id), None)
+            await db["kv_store"].update_one({"_id": "community_modlog"}, {"$set": {"data": data}}, upsert=True)
+    except Exception as exc:
+        # Best-effort immediate recovery if a multi-document write fails.
+        await _restore_template_backup(backup)
+        await db["dashboard_template_backups"].update_one({"_id": backup_id}, {"$set": {"restored": True, "restore_reason": "apply_failed"}})
+        raise HTTPException(500, "تعذر تطبيق القالب. حاول مرة أخرى؛ تم استرجاع الإعدادات السابقة إن أمكن.") from exc
+    applied_snapshot = await _template_current_snapshot(guild_id, sections)
+    await db["dashboard_template_backups"].update_one(
+        {"_id": backup_id}, {"$set": {"applied_snapshot": applied_snapshot}},
+    )
+    await db["dashboard_template_previews"].delete_one({"_id": preview_id})
+    return {"ok": True, "backup_id": backup_id, "template_id": preview["template_id"],
+            "message": "تم تطبيق القالب وحفظ نسخة احتياطية. يمكنك التراجع في أي وقت."}
+
+
+async def _restore_template_backup(backup: dict):
+    guild_id = str(backup["guild_id"])
+    sections = backup.get("sections", [])
+    snapshot = backup.get("snapshot", {})
+    config_doc = await db["dashboard_configs"].find_one({"_id": guild_id}) or {}
+    config = copy.deepcopy(config_doc.get("config", {}))
+    managed = set(config_doc.get("managed_sections", []))
+    previous_managed = set(snapshot.get("managed_sections", []))
+    for section in ("welcome", "roles", "moderation"):
+        if section not in sections:
+            continue
+        saved = snapshot.get("config_sections", {}).get(section, {})
+        if saved.get("exists"):
+            config[section] = copy.deepcopy(saved.get("value"))
+        else:
+            config.pop(section, None)
+        if section in previous_managed:
+            managed.add(section)
+        else:
+            managed.discard(section)
+    if any(section in sections for section in ("welcome", "roles", "moderation")):
+        await db["dashboard_configs"].update_one(
+            {"_id": guild_id},
+            {"$set": {"config": validate_config(config), "managed_sections": sorted(managed),
+                      "updated_at": int(time.time())}},
+            upsert=True,
+        )
+    for section, key in (("levels", "community_level_settings"), ("moderation", "community_modlog")):
+        if section not in sections:
+            continue
+        saved = snapshot.get(section) if section == "levels" else snapshot.get("community_modlog")
+        doc = await db["kv_store"].find_one({"_id": key}) or {}
+        data = copy.deepcopy(doc.get("data", {}))
+        if saved and saved.get("exists"):
+            data[guild_id] = copy.deepcopy(saved.get("value"))
+        else:
+            data.pop(guild_id, None)
+        await db["kv_store"].update_one({"_id": key}, {"$set": {"data": data}}, upsert=True)
+
+
+@app.post("/api/guilds/{guild_id}/templates/rollback")
+async def rollback_server_template(request: Request, guild_id: str):
+    await require_guild_access(request, guild_id)
+    payload = await request.json()
+    backup_id = str(payload.get("backup_id", ""))
+    backup = await db["dashboard_template_backups"].find_one({
+        "_id": backup_id, "guild_id": str(guild_id), "restored": {"$ne": True},
+    })
+    if not backup:
+        raise HTTPException(404, "نسخة الاستعادة غير موجودة أو تم استخدامها بالفعل.")
+    claimed = await db["dashboard_template_backups"].update_one(
+        {"_id": backup_id, "guild_id": str(guild_id), "restored": {"$ne": True}, "restoring": {"$ne": True}},
+        {"$set": {"restoring": True}},
+    )
+    if claimed.matched_count != 1:
+        raise HTTPException(409, "نسخة الاستعادة قيد التنفيذ أو تم استخدامها بالفعل.")
+    backup = await db["dashboard_template_backups"].find_one({"_id": backup_id, "guild_id": str(guild_id)})
+    try:
+        applied_snapshot = backup.get("applied_snapshot")
+        if applied_snapshot is not None:
+            current = await _template_current_snapshot(guild_id, backup.get("sections", []))
+            if current != applied_snapshot:
+                raise HTTPException(409, "الإعدادات اتغيرت بعد تطبيق القالب. لم نكتب فوق التعديلات الأحدث.")
+        await _restore_template_backup(backup)
+    except Exception:
+        await db["dashboard_template_backups"].update_one({"_id": backup_id}, {"$unset": {"restoring": ""}})
+        raise
+    await db["dashboard_template_backups"].update_one(
+        {"_id": backup_id}, {"$set": {"restored": True, "restored_at": int(time.time()),
+                                      "restored_by": str((await get_session(request))["user"]["id"])},
+                              "$unset": {"restoring": ""}},
+    )
+    return {"ok": True, "message": "تمت استعادة الإعدادات السابقة بنجاح."}
+
+
+
 @app.get("/api/guilds/{guild_id}/ticket-faq")
 async def get_ticket_faq(request: Request, guild_id: str):
     await require_guild_access(request, guild_id)
@@ -942,7 +1238,7 @@ PUBLIC_FILES = {
     "/", "/index.html", "/index-en.html", "/dashboard.html", "/admin.html",
     "/profile.html", "/privacy-policy.html", "/privacy-policy-en.html",
     "/terms-of-service.html", "/terms-of-service-en.html", "/style.css",
-    "/dashboard.css", "/dashboard.js", "/admin.js", "/profile.css",
+    "/dashboard.css", "/dashboard.js", "/server-templates.css", "/server-templates.js", "/admin.js", "/profile.css",
     "/profile.js", "/bot-avatar.png", "/premium.html", "/premium-en.html", "/commands.html", "/commands-en.html", "/server.html",
 }
 _RATE_BUCKETS: dict[str, list[float]] = {}
