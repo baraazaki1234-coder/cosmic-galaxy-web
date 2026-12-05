@@ -143,7 +143,7 @@ function templateSectionLines(section, value, before) {
   if (section === "welcome") return '<p><b>الحالة:</b> ' + templateBool(value.enabled) + '</p><p><b>القناة:</b> ' + esc(templateChannelName(value.channel_id)) + '</p><p><b>الرسالة:</b> ' + esc(value.message || "—") + '</p>';
   if (section === "roles") return '<p><b>Autorole:</b> ' + esc(templateRoleName(value.autorole_id)) + '</p>';
   if (section === "levels") return '<p><b>النظام:</b> ' + templateBool(value.enabled) + '</p><p><b>XP لكل رسالة:</b> ' + esc(value.xp_min) + '–' + esc(value.xp_max) + '</p><p><b>فترة الانتظار:</b> ' + esc(value.cooldown_seconds) + ' ثانية</p><p><b>إعلان المستوى:</b> ' + templateBool(value.announce_level_up) + '</p>';
-  if (section === "moderation") return '<p><b>قناة السجلات:</b> ' + esc(templateChannelName(value.log_channel_id)) + '</p><p><b>مكافحة السبام:</b> ' + templateBool(value.anti_spam) + '</p><p><b>مكافحة الروابط:</b> ' + templateBool(value.anti_link) + '</p><p><b>مكافحة منشن السبام:</b> ' + templateBool(value.anti_mention_spam) + '</p>';
+  if (section === "moderation") { const logId = value.log_channel_id || before?.community_modlog?.value?.channel_id || ""; return '<p><b>قناة السجلات:</b> ' + esc(templateChannelName(logId)) + '</p><p><b>مكافحة السبام:</b> ' + templateBool(value.anti_spam) + '</p><p><b>مكافحة الروابط:</b> ' + templateBool(value.anti_link) + '</p><p><b>مكافحة منشن السبام:</b> ' + templateBool(value.anti_mention_spam) + '</p>'; }
   return "";
 }
 function templateBeforeValue(section, before) {
