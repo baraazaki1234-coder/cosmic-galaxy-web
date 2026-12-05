@@ -601,7 +601,8 @@ def _template_build_after(template_id: str, sections: list[str], current: dict, 
         after["levels"] = copy.deepcopy(spec["levels"])
     if "moderation" in sections:
         old = current_sections.get("moderation", {}).get("value") or {}
-        old_log = str(old.get("log_channel_id", "") or "")
+        old_modlog = current.get("community_modlog", {}).get("value") or {}
+        old_log = str(old.get("log_channel_id", "") or old_modlog.get("channel_id", "") or "")
         channel_id = str(mappings.get("log_channel_id") or old_log)
         after["moderation"] = {
             "log_channel_id": channel_id,
@@ -630,13 +631,14 @@ async def list_server_templates(request: Request, guild_id: str):
 @app.post("/api/guilds/{guild_id}/templates/preview")
 async def preview_server_template(request: Request, guild_id: str):
     await require_guild_access(request, guild_id)
+    await db["dashboard_template_previews"].delete_many({"expires_at": {"$lte": int(time.time())}})
     payload = await request.json()
     template_id = str(payload.get("template_id", ""))
     sections = payload.get("sections", [])
     mappings = payload.get("mappings", {})
     if template_id not in SERVER_TEMPLATE_CATALOG:
         raise HTTPException(422, "القالب المحدد غير معروف.")
-    if not isinstance(sections, list) or not sections or any(x not in TEMPLATE_SECTIONS for x in sections):
+    if not isinstance(sections, list) or not sections or any(not isinstance(x, str) or x not in TEMPLATE_SECTIONS for x in sections):
         raise HTTPException(422, "اختار جزءًا واحدًا على الأقل من القالب.")
     sections = list(dict.fromkeys(sections))
     if not isinstance(mappings, dict):
