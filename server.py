@@ -391,11 +391,27 @@ async def guild_health(request: Request, guild_id: str):
         raise HTTPException(503, "بيانات السيرفر قديمة. انتظر مزامنة البوت ثم اضغط «أعد الفحص».")
     config_doc = await db["dashboard_configs"].find_one({"_id": str(guild_id)})
     config = (config_doc or {}).get("config", {})
-    welcome = config.get("welcome", {}) if isinstance(config.get("welcome", {}), dict) else {}
-    leave = config.get("leave", {}) if isinstance(config.get("leave", {}), dict) else {}
-    moderation = config.get("moderation", {}) if isinstance(config.get("moderation", {}), dict) else {}
-    tickets = config.get("tickets", {}) if isinstance(config.get("tickets", {}), dict) else {}
-    roles_config = config.get("roles", {}) if isinstance(config.get("roles", {}), dict) else {}
+    runtime = snapshot.get("runtime_config") if isinstance(snapshot.get("runtime_config"), dict) else None
+    if runtime is not None:
+        # Runtime state is authoritative: it reflects what the bot is actually using,
+        # including settings configured through bot commands rather than the dashboard.
+        welcome_raw = runtime.get("welcome", {}) if isinstance(runtime.get("welcome", {}), dict) else {}
+        leave_raw = runtime.get("leave", {}) if isinstance(runtime.get("leave", {}), dict) else {}
+        moderation_raw = runtime.get("moderation", {}) if isinstance(runtime.get("moderation", {}), dict) else {}
+        tickets_raw = runtime.get("tickets", {}) if isinstance(runtime.get("tickets", {}), dict) else {}
+        roles_raw = runtime.get("roles", {}) if isinstance(runtime.get("roles", {}), dict) else {}
+        welcome = {"enabled": bool(welcome_raw), "channel_id": welcome_raw.get("channel_id", "")}
+        leave = {"enabled": bool(leave_raw), "channel_id": leave_raw.get("channel_id", "")}
+        moderation = {"log_channel_id": moderation_raw.get("log_channel_id", "")}
+        tickets = {"enabled": bool(tickets_raw), "category_id": tickets_raw.get("category_id", "")}
+        roles_config = {"autorole_id": roles_raw.get("autorole_id", "")}
+    else:
+        # Compatibility with snapshots produced by older bot versions.
+        welcome = config.get("welcome", {}) if isinstance(config.get("welcome", {}), dict) else {}
+        leave = config.get("leave", {}) if isinstance(config.get("leave", {}), dict) else {}
+        moderation = config.get("moderation", {}) if isinstance(config.get("moderation", {}), dict) else {}
+        tickets = config.get("tickets", {}) if isinstance(config.get("tickets", {}), dict) else {}
+        roles_config = config.get("roles", {}) if isinstance(config.get("roles", {}), dict) else {}
     roles = snapshot.get("roles", []) if isinstance(snapshot.get("roles", []), list) else []
     channels = snapshot.get("channels", []) if isinstance(snapshot.get("channels", []), list) else []
     role_by_id = {str(item.get("id")): item for item in roles if isinstance(item, dict) and item.get("id")}
