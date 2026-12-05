@@ -88,6 +88,10 @@ function renderServerTemplatesPage() {
     if (panel) panel.innerHTML = "";
   });
   $("previewServerTemplate").onclick = previewSelectedServerTemplate;
+  ["templateWelcomeChannel", "templateAutorole", "templateLogChannel"].forEach(id => {
+    const control = $(id);
+    if (control) control.onchange = () => { activeTemplatePreview = null; const panel = $("templatePreviewPanel"); if (panel) panel.innerHTML = ""; };
+  });
   $("refreshTemplateBackups").onclick = loadServerTemplates;
   host.querySelectorAll("[data-template-rollback]").forEach(button => button.onclick = () => rollbackServerTemplate(button.dataset.templateRollback));
   if (lastTemplateBackupId) showTemplateUndo(lastTemplateBackupId);
@@ -148,6 +152,10 @@ function templateSectionLines(section, value, before) {
 }
 function templateBeforeValue(section, before) {
   if (section === "levels") return before.levels?.exists ? before.levels.value : null;
+  if (section === "moderation") {
+    const saved = before.config_sections?.moderation?.exists ? before.config_sections.moderation.value : {};
+    return { ...(saved || {}), log_channel_id: saved?.log_channel_id || before.community_modlog?.value?.channel_id || "" };
+  }
   return before.config_sections?.[section]?.exists ? before.config_sections[section].value : null;
 }
 function renderTemplatePreview(data) {
