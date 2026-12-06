@@ -173,9 +173,21 @@ async def refresh_discord_session(session, force=False):
         if not latest:
             raise HTTPException(401, "Discord session expired; sign in again")
         latest_expiry = int(latest.get("token_expires", 0) or 0)
+        latest_access = latest.get("access_token", "")
+        if latest_access.startswith("enc:"):
+            latest_access = decrypt_token(latest_access)
+        # A parallel request may have refreshed the token just before this
+        # request acquired the lease. Reuse it rather than rotating again.
+        if force and latest_access and latest_access != previous_access and latest_expiry > int(time.time()) + 60:
+            session["access_token"] = latest_access
+            stored_refresh = latest.get("refresh_token", "")
+            session["refresh_token"] = decrypt_token(stored_refresh) if stored_refresh.startswith("enc:") else stored_refresh
+            session["token_expires"] = latest_expiry
+            return
         if not force and latest_expiry > int(time.time()) + 60:
-            session["access_token"] = decrypt_token(latest["access_token"])
-            session["refresh_token"] = decrypt_token(latest["refresh_token"])
+            session["access_token"] = latest_access
+            stored_refresh = latest.get("refresh_token", "")
+            session["refresh_token"] = decrypt_token(stored_refresh) if stored_refresh.startswith("enc:") else stored_refresh
             session["token_expires"] = latest_expiry
             return
 
