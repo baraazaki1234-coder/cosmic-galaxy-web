@@ -25,7 +25,7 @@ ADMIN_DISCORD_IDS = {value.strip() for value in os.getenv("ADMIN_DISCORD_IDS", "
 REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI", "")
 SESSION_COOKIE = "cg_dashboard_session"
 STATE_COOKIE = "cg_oauth_state"
-SESSION_TTL = 60 * 60 * 24 * 7
+SESSION_TTL = 60 * 60 * 24 * 30
 
 # Encrypt OAuth credentials at rest using a key derived from the configured
 # Discord client secret. No additional deployment secret is required.
