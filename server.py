@@ -127,15 +127,14 @@ async def get_session(request: Request):
         return None
     return record
 
-async def refresh_discord_session(session):
-    """Refresh once per session, even when several dashboard API calls arrive together."""
+async def refresh_discord_session(session, force=False):
+    """Refresh once per session, coordinating concurrent requests across instances."""
     session_id = session["_id"]
     now = int(time.time())
-    if int(session.get("token_expires", 0) or 0) > now + 60:
+    if not force and int(session.get("token_expires", 0) or 0) > now + 60:
         return
 
-    # Discord rotates refresh tokens. A MongoDB lease prevents parallel API
-    # requests (or serverless instances) from consuming the same refresh token.
+    previous_access = session.get("access_token", "")
     lock_until = now + 45
     lock = await db["dashboard_sessions"].find_one_and_update(
         {
@@ -150,27 +149,31 @@ async def refresh_discord_session(session):
     )
 
     if not lock:
-        # Another request owns the refresh. Wait for its rotated token to land.
+        # Wait for the request holding the lease to publish its rotated access token.
         for _ in range(40):
             await asyncio.sleep(0.25)
             latest = await db["dashboard_sessions"].find_one({"_id": session_id})
             if not latest:
                 raise HTTPException(401, "Discord session expired; sign in again")
-            if int(latest.get("token_expires", 0) or 0) > int(time.time()) + 60:
-                session["access_token"] = decrypt_token(latest["access_token"])
-                session["refresh_token"] = decrypt_token(latest["refresh_token"])
+            latest_access = latest.get("access_token", "")
+            if latest_access.startswith("enc:"):
+                latest_access = decrypt_token(latest_access)
+            token_changed = bool(latest_access and latest_access != previous_access)
+            token_is_fresh = int(latest.get("token_expires", 0) or 0) > int(time.time()) + 60
+            if token_is_fresh and (not force or token_changed):
+                session["access_token"] = latest_access
+                stored_refresh = latest.get("refresh_token", "")
+                session["refresh_token"] = decrypt_token(stored_refresh) if stored_refresh.startswith("enc:") else stored_refresh
                 session["token_expires"] = int(latest["token_expires"])
                 return
-        raise HTTPException(503, "Discord session is being refreshed; please retry")
+        raise HTTPException(503, "Discord session refresh is still in progress; please retry")
 
     try:
-        # Re-read after acquiring the lease: a previous request may have
-        # completed a refresh just before this request acquired the lock.
         latest = await db["dashboard_sessions"].find_one({"_id": session_id})
         if not latest:
             raise HTTPException(401, "Discord session expired; sign in again")
         latest_expiry = int(latest.get("token_expires", 0) or 0)
-        if latest_expiry > int(time.time()) + 60:
+        if not force and latest_expiry > int(time.time()) + 60:
             session["access_token"] = decrypt_token(latest["access_token"])
             session["refresh_token"] = decrypt_token(latest["refresh_token"])
             session["token_expires"] = latest_expiry
@@ -188,8 +191,6 @@ async def refresh_discord_session(session):
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
             )
         if refresh_response.status_code != 200:
-            # A rejected refresh token is a real re-auth requirement; transient
-            # Discord/network failures should not destroy the stored session.
             if refresh_response.status_code in (400, 401):
                 raise HTTPException(401, "Discord session expired; sign in again")
             raise HTTPException(503, "Discord is temporarily unavailable; please retry")
@@ -215,10 +216,26 @@ async def refresh_discord_session(session):
 async def get_user_guilds(session):
     if session.get("token_expires", 0) <= int(time.time()) + 60:
         await refresh_discord_session(session)
-    async with httpx.AsyncClient(timeout=15) as client:
-        response = await client.get("https://discord.com/api/v10/users/@me/guilds", headers={"Authorization": f"Bearer {session['access_token']}"})
+
+    async def fetch_guilds():
+        async with httpx.AsyncClient(timeout=15) as client:
+            return await client.get(
+                "https://discord.com/api/v10/users/@me/guilds",
+                headers={"Authorization": f"Bearer {session['access_token']}"},
+            )
+
+    response = await fetch_guilds()
+    if response.status_code == 401:
+        # Discord can invalidate an access token before its recorded expiry.
+        # Refresh it once and retry instead of expiring the dashboard cookie.
+        await refresh_discord_session(session, force=True)
+        response = await fetch_guilds()
+    if response.status_code == 429:
+        raise HTTPException(503, "Discord is rate-limiting requests; please retry shortly")
+    if response.status_code >= 500:
+        raise HTTPException(503, "Discord is temporarily unavailable; please retry")
     if response.status_code != 200:
-        raise HTTPException(401, "Discord session expired; sign in again")
+        raise HTTPException(502, "Discord could not return your server list")
     guilds = response.json()
     managed = []
     for guild in guilds:
