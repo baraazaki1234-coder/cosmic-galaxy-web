@@ -89,8 +89,25 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
                 if isinstance(value, list) and len(value) <= 300 and all(isinstance(x, str) and len(x) <= 80 for x in value):
                     clean[section][key] = list(dict.fromkeys(x.strip().lower().lstrip("!") for x in value if x.strip()))
             elif key == "aliases":
-                if isinstance(value, dict) and len(value) <= 100 and all(isinstance(k, str) and isinstance(v, str) and len(k) <= 40 and len(v) <= 80 for k, v in value.items()):
-                    clean[section][key] = {k.strip().lower().lstrip("!"): v.strip().lower().lstrip("!") for k, v in value.items()}
+                if not isinstance(value, dict) or len(value) > 100:
+                    raise HTTPException(400, "Invalid command aliases")
+                normalized = {}
+                token_pattern = re.compile(r"^[\w\-\u0600-\u06ff]{1,40}$", re.UNICODE)
+                for alias, target in value.items():
+                    if not isinstance(alias, str) or not isinstance(target, str):
+                        raise HTTPException(400, "Command aliases must be text")
+                    alias = alias.strip().lower().lstrip("!")
+                    target = target.strip().lower().lstrip("!")
+                    if not token_pattern.fullmatch(alias) or not token_pattern.fullmatch(target) or alias == target:
+                        raise HTTPException(400, "Aliases must be single command words and differ from their targets")
+                    if alias in normalized:
+                        raise HTTPException(400, "Duplicate command alias")
+                    normalized[alias] = target
+                # The bot resolves one alias hop only; reject chains and cycles
+                # so a saved shortcut always resolves deterministically.
+                if any(target in normalized for target in normalized.values()):
+                    raise HTTPException(400, "An alias cannot point to another custom alias")
+                clean[section][key] = normalized
             elif isinstance(value, str) and len(value) <= 2000:
                 clean[section][key] = value.strip()
     return clean
@@ -559,6 +576,32 @@ async def get_moderation_center_cases(request: Request, guild_id: str, member_id
         rows = [row for row in rows if str(row.get("rule")) == rule]
     rows = sorted(rows, key=lambda row: int(row.get("created_at", 0)), reverse=True)[:limit]
     return {"cases": rows}
+
+
+@app.get("/api/guilds/{guild_id}/connection")
+async def guild_connection_status(request: Request, guild_id: str):
+    _, guild = await require_guild_access(request, guild_id)
+    now = time.time()
+    bot_doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
+    resource_doc = await db["dashboard_resources"].find_one({"_id": str(guild_id)})
+    config_doc = await db["dashboard_configs"].find_one({"_id": str(guild_id)})
+    linked_doc = await db["dashboard_links"].find_one({"_id": str(guild_id)})
+    bot_updated = float((bot_doc or {}).get("updated_at", 0) or 0)
+    resource_updated = float((resource_doc or {}).get("updated_at", 0) or 0)
+    cached_ids = {str(value) for value in (bot_doc or {}).get("guild_ids", [])}
+    if not cached_ids:
+        cached_ids = {str(row.get("id")) for row in (bot_doc or {}).get("guilds", []) if isinstance(row, dict) and row.get("id")}
+    return {
+        "bot_present": bool(guild.get("bot_present")),
+        "bot_seen_in_live_sync": str(guild_id) in cached_ids,
+        "shared_database_detected": bool(bot_doc or resource_doc),
+        "bot_sync_age_seconds": max(0, int(now - bot_updated)) if bot_updated else None,
+        "resources_fresh": bool(resource_doc and 0 <= now - resource_updated <= 180),
+        "resources_sync_age_seconds": max(0, int(now - resource_updated)) if resource_updated else None,
+        "server_linked": bool(linked_doc),
+        "config_saved": bool(config_doc),
+        "config_updated_at": int(config_doc.get("updated_at", 0) or 0) if config_doc else None,
+    }
 
 
 @app.get("/api/guilds/{guild_id}/config")
