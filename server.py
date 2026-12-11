@@ -578,6 +578,32 @@ async def get_moderation_center_cases(request: Request, guild_id: str, member_id
     return {"cases": rows}
 
 
+@app.get("/api/guilds/{guild_id}/connection")
+async def guild_connection_status(request: Request, guild_id: str):
+    _, guild = await require_guild_access(request, guild_id)
+    now = time.time()
+    bot_doc = await db["dashboard_meta"].find_one({"_id": "bot_guilds"})
+    resource_doc = await db["dashboard_resources"].find_one({"_id": str(guild_id)})
+    config_doc = await db["dashboard_configs"].find_one({"_id": str(guild_id)})
+    linked_doc = await db["dashboard_links"].find_one({"_id": str(guild_id)})
+    bot_updated = float((bot_doc or {}).get("updated_at", 0) or 0)
+    resource_updated = float((resource_doc or {}).get("updated_at", 0) or 0)
+    cached_ids = {str(value) for value in (bot_doc or {}).get("guild_ids", [])}
+    if not cached_ids:
+        cached_ids = {str(row.get("id")) for row in (bot_doc or {}).get("guilds", []) if isinstance(row, dict) and row.get("id")}
+    return {
+        "bot_present": bool(guild.get("bot_present")),
+        "bot_seen_in_live_sync": str(guild_id) in cached_ids,
+        "shared_database_detected": bool(bot_doc or resource_doc),
+        "bot_sync_age_seconds": max(0, int(now - bot_updated)) if bot_updated else None,
+        "resources_fresh": bool(resource_doc and 0 <= now - resource_updated <= 180),
+        "resources_sync_age_seconds": max(0, int(now - resource_updated)) if resource_updated else None,
+        "server_linked": bool(linked_doc),
+        "config_saved": bool(config_doc),
+        "config_updated_at": int(config_doc.get("updated_at", 0) or 0) if config_doc else None,
+    }
+
+
 @app.get("/api/guilds/{guild_id}/config")
 async def get_config(request: Request, guild_id: str):
     await require_guild_access(request, guild_id)
