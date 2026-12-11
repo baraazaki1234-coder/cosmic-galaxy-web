@@ -51,10 +51,10 @@ if(state.page==="commands"){
  COMMAND_CATALOG.map(item=>"<article class=\"command-catalog-item\" data-command-search=\""+esc((item.en+" "+item.ar+" "+item.category).toLocaleLowerCase("ar"))+"\"><div class=\"command-names\"><strong>"+esc(item.ar)+"</strong><code>!"+esc(item.en)+"</code></div><div class=\"command-item-foot\"><small>"+esc(item.category)+"</small><button type=\"button\" class=\"mini-action\" data-add-bilingual=\""+esc(item.en)+"\" data-ar-name=\""+esc(item.ar)+"\">إضافة الاختصار</button></div></article>").join("")+
  "</div></section><div class=\"setting-grid command-settings-grid\">"+
  "<section class=\"setting-card\"><h3>اختصارات مخصصة</h3><p>مثال: !فلوسي ← !balance. الاختصار يعمل في هذا السيرفر فقط.</p><div id=\"aliasList\">"+
- Object.entries(aliases).map(([a,b])=>"<div class=\"command-row\"><code>!"+esc(a)+"</code><span>← !"+esc(b)+"</span><button class=\"remove-btn\" data-remove-alias=\""+esc(a)+"\" aria-label=\"حذف\">×</button></div>").join("")||"<p>لا توجد اختصارات مخصصة حتى الآن.</p>"+
+ (Object.entries(aliases).length ? Object.entries(aliases).map(([a,b])=>"<div class=\"command-row\"><code>!"+esc(a)+"</code><span>← !"+esc(b)+"</span><button class=\"remove-btn\" data-remove-alias=\""+esc(a)+"\" aria-label=\"حذف\">×</button></div>").join("") : "<p>لا توجد اختصارات مخصصة حتى الآن.</p>")+
  "</div><div class=\"add-row command-add-row\"><input id=\"aliasFrom\" placeholder=\"الاختصار الجديد\"><input id=\"aliasTo\" placeholder=\"الأمر الأصلي بالإنجليزي\"><button class=\"add-btn\" id=\"addAlias\">إضافة</button></div></section>"+
  "<section class=\"setting-card\"><h3>إيقاف أوامر محددة</h3><p>إيقاف الأمر يمنع استخدامه في هذا السيرفر فقط.</p><div id=\"disabledList\">"+
- disabled.map((name,i)=>"<div class=\"command-row\"><code>!"+esc(name)+"</code><span>متوقف</span><button class=\"remove-btn\" data-remove-disabled=\""+i+"\" aria-label=\"إزالة\">×</button></div>").join("")||"<p>لا توجد أوامر متوقفة.</p>"+
+ (disabled.length ? disabled.map((name,i)=>"<div class=\"command-row\"><code>!"+esc(name)+"</code><span>متوقف</span><button class=\"remove-btn\" data-remove-disabled=\""+i+"\" aria-label=\"إزالة\">×</button></div>").join("") : "<p>لا توجد أوامر متوقفة.</p>")+
  "</div><div class=\"add-row\"><input id=\"newDisabled\" placeholder=\"اسم الأمر بالإنجليزي\"><button class=\"add-btn\" id=\"addDisabled\">إيقاف</button></div></section></div>"+
  "<p class=\"command-note\">التغييرات لا تُطبّق إلا بعد الضغط على «حفظ التغييرات». لا يمكن استخدام الاختصارات لتجاوز صلاحيات الأوامر الأصلية.</p></div>";
 }
