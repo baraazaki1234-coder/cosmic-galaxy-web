@@ -92,7 +92,7 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
                 if not isinstance(value, dict) or len(value) > 100:
                     raise HTTPException(400, "Invalid command aliases")
                 normalized = {}
-                token_pattern = re.compile(r"^[\\w\\-\\u0600-\\u06ff]{1,40}$", re.UNICODE)
+                token_pattern = re.compile(r"^[\w\-\u0600-\u06ff]{1,40}$", re.UNICODE)
                 for alias, target in value.items():
                     if not isinstance(alias, str) or not isinstance(target, str):
                         raise HTTPException(400, "Command aliases must be text")
