@@ -232,10 +232,34 @@ async def refresh_discord_session(session):
 async def get_user_guilds(session):
     if session.get("token_expires", 0) <= int(time.time()) + 60:
         await refresh_discord_session(session)
+
+    # Dashboard initialization can call /me, config, resources and connection
+    # almost simultaneously. Reuse the user's managed-guild list briefly so
+    # those requests do not hammer Discord's user-guild endpoint.
+    now = int(time.time())
+    cached_guilds = session.get("guilds_cache")
+    cached_at = int(session.get("guilds_cache_at", 0) or 0)
+    if isinstance(cached_guilds, list) and 0 <= now - cached_at < 60:
+        return cached_guilds
+
     async with httpx.AsyncClient(timeout=15) as client:
-        response = await client.get("https://discord.com/api/v10/users/@me/guilds", headers={"Authorization": f"Bearer {session['access_token']}"})
+        response = await client.get(
+            "https://discord.com/api/v10/users/@me/guilds",
+            headers={"Authorization": f"Bearer {session['access_token']}"},
+        )
+
+    if response.status_code == 429:
+        retry_after = response.headers.get("Retry-After", "5")
+        raise HTTPException(
+            status_code=503,
+            detail=f"Discord is temporarily rate-limiting server-list requests. Please retry in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    if response.status_code in (401, 403):
+        raise HTTPException(401, "Discord authorization expired; sign in again")
     if response.status_code != 200:
-        raise HTTPException(401, "Discord session expired; sign in again")
+        raise HTTPException(503, "Discord server list is temporarily unavailable; please retry")
+
     guilds = response.json()
     managed = []
     for guild in guilds:
@@ -283,6 +307,13 @@ async def get_user_guilds(session):
                 # Keep a previously verified link usable during brief sync gaps,
                 # but do not claim a definitive presence from stale data.
                 guild["bot_present"] = True if guild["linked"] else None
+    # Persist a short-lived cache across serverless function invocations.
+    await db["dashboard_sessions"].update_one(
+        {"_id": session["_id"]},
+        {"$set": {"guilds_cache": managed, "guilds_cache_at": now}},
+    )
+    session["guilds_cache"] = managed
+    session["guilds_cache_at"] = now
     return managed
 
 async def require_guild_access(request: Request, guild_id: str):
