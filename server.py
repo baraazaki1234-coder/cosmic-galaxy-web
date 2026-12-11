@@ -89,8 +89,25 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
                 if isinstance(value, list) and len(value) <= 300 and all(isinstance(x, str) and len(x) <= 80 for x in value):
                     clean[section][key] = list(dict.fromkeys(x.strip().lower().lstrip("!") for x in value if x.strip()))
             elif key == "aliases":
-                if isinstance(value, dict) and len(value) <= 100 and all(isinstance(k, str) and isinstance(v, str) and len(k) <= 40 and len(v) <= 80 for k, v in value.items()):
-                    clean[section][key] = {k.strip().lower().lstrip("!"): v.strip().lower().lstrip("!") for k, v in value.items()}
+                if not isinstance(value, dict) or len(value) > 100:
+                    raise HTTPException(400, "Invalid command aliases")
+                normalized = {}
+                token_pattern = re.compile(r"^[\\w\\-\\u0600-\\u06ff]{1,40}$", re.UNICODE)
+                for alias, target in value.items():
+                    if not isinstance(alias, str) or not isinstance(target, str):
+                        raise HTTPException(400, "Command aliases must be text")
+                    alias = alias.strip().lower().lstrip("!")
+                    target = target.strip().lower().lstrip("!")
+                    if not token_pattern.fullmatch(alias) or not token_pattern.fullmatch(target) or alias == target:
+                        raise HTTPException(400, "Aliases must be single command words and differ from their targets")
+                    if alias in normalized:
+                        raise HTTPException(400, "Duplicate command alias")
+                    normalized[alias] = target
+                # The bot resolves one alias hop only; reject chains and cycles
+                # so a saved shortcut always resolves deterministically.
+                if any(target in normalized for target in normalized.values()):
+                    raise HTTPException(400, "An alias cannot point to another custom alias")
+                clean[section][key] = normalized
             elif isinstance(value, str) and len(value) <= 2000:
                 clean[section][key] = value.strip()
     return clean
