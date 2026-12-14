@@ -1380,7 +1380,7 @@ PUBLIC_FILES = {
     "/", "/index.html", "/index-en.html", "/dashboard.html", "/admin.html",
     "/profile.html", "/privacy-policy.html", "/privacy-policy-en.html",
     "/terms-of-service.html", "/terms-of-service-en.html", "/style.css",
-    "/dashboard.css", "/dashboard.js", "/admin.js", "/profile.css",
+    "/dashboard.css", "/dashboard.js", "/server-templates.css", "/server-templates.js", "/admin.js", "/profile.css",
     "/profile.js", "/bot-avatar.png", "/premium.html", "/premium-en.html", "/commands.html", "/commands-en.html", "/server.html",
 }
 _RATE_BUCKETS: dict[str, list[float]] = {}
