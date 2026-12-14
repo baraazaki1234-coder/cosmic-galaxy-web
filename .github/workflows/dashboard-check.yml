@@ -13,8 +13,6 @@ on:
       - "dashboard.css"
       - "server-templates.js"
       - "server-templates.css"
-      - "server-templates.js"
-      - "server-templates.css"
       - "requirements-web.txt"
       - ".github/workflows/dashboard-check.yml"
   pull_request:
@@ -23,6 +21,8 @@ on:
       - "dashboard.js"
       - "dashboard.html"
       - "dashboard.css"
+      - "server-templates.js"
+      - "server-templates.css"
       - "requirements-web.txt"
       - ".github/workflows/dashboard-check.yml"
 
