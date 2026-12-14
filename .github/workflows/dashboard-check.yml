@@ -37,4 +37,5 @@ jobs:
         run: python -m py_compile server.py user_system.py
       - name: Check JavaScript syntax
         run: node --check dashboard.js
+          node --check server-templates.js
           node --check profile.js
