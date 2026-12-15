@@ -16,7 +16,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ReturnDocument
 from pydantic import BaseModel, Field
 from typing import Any
-from user_system import router as user_router
+import user_system
 
 MONGO_URI = os.getenv("MONGO_URI", "")
 CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "")
@@ -49,8 +49,9 @@ if not (CLIENT_ID and CLIENT_SECRET and REDIRECT_URI):
 
 mongo = AsyncIOMotorClient(MONGO_URI)
 db = mongo["cosmic_galaxy"]
+user_system.configure_database(db)
 app = FastAPI(title="Cosmic Galaxy Dashboard API", docs_url=None, redoc_url=None)
-app.include_router(user_router)
+app.include_router(user_system.router)
 
 DEFAULT_CONFIG = {
     "appearance": {"accent": "#9a7cff", "embed_color": "#8064ff", "welcome_title": "أهلًا بك في مجرتنا 🌌", "welcome_message": "نورت سيرفر {server} يا {user}!"},
