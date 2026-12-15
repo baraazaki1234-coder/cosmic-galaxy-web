@@ -17,7 +17,7 @@ from pymongo import ReturnDocument
 from pydantic import BaseModel, Field
 from typing import Any
 import user_system
-from dashboard_storage import set_guild_fields, unset_guild_value
+from dashboard_storage import set_guild_fields, set_guild_value, unset_guild_value
 
 MONGO_URI = os.getenv("MONGO_URI", "")
 CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "")
@@ -866,14 +866,14 @@ async def apply_server_template(request: Request, guild_id: str):
                 upsert=True,
             )
         if "levels" in sections:
-            await set_guild_fields(
+            await set_guild_value(
                 db["kv_store"], "community_level_settings", str(guild_id),
-                {"value": copy.deepcopy(preview["after"]["levels"])},
+                copy.deepcopy(preview["after"]["levels"]),
             )
         if "moderation" in sections:
             channel = preview["after"].get("community_modlog")
             if channel:
-                await set_guild_fields(
+                await set_guild_value(
                     db["kv_store"], "community_modlog", str(guild_id), channel,
                 )
             else:
@@ -926,9 +926,9 @@ async def _restore_template_backup(backup: dict):
             continue
         saved = snapshot.get(section) if section == "levels" else snapshot.get("community_modlog")
         if saved and saved.get("exists"):
-            await set_guild_fields(
+            await set_guild_value(
                 db["kv_store"], key, guild_id,
-                {"value": copy.deepcopy(saved.get("value"))},
+                copy.deepcopy(saved.get("value")),
             )
         else:
             await unset_guild_value(db["kv_store"], key, guild_id)
