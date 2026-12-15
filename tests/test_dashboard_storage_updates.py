@@ -1,6 +1,6 @@
 """Regression tests for atomic guild-scoped key-value updates."""
 import asyncio
-from dashboard_storage import set_guild_fields, unset_guild_value
+from dashboard_storage import set_guild_fields, set_guild_value, unset_guild_value
 
 
 class FakeCollection:
@@ -44,6 +44,14 @@ async def main():
     }
     assert data["200"] == {
         "channel_id": 22, "threshold": 5, "posted": {"message": 88}
+    }
+
+    await set_guild_value(
+        collection, "community_level_settings", "100",
+        {"enabled": True, "xp_min": 15, "xp_max": 25},
+    )
+    assert collection.documents["community_level_settings"]["data"]["100"] == {
+        "enabled": True, "xp_min": 15, "xp_max": 25
     }
 
     await unset_guild_value(collection, "community_starboard", "100")
