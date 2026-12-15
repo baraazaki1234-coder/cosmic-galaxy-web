@@ -1,12 +1,15 @@
-import os, re, time, secrets, hashlib
+import re, time, secrets, hashlib
 from urllib.parse import urlparse
 from fastapi import APIRouter, HTTPException, Request
-from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ReturnDocument
 
-URI=os.getenv("MONGO_URI","")
-if not URI: raise RuntimeError("MONGO_URI required")
-db=AsyncIOMotorClient(URI)["cosmic_galaxy"]
+# The main application injects its shared Motor database handle here.
+# Keeping one client per process avoids duplicate connection pools.
+db = None
+
+def configure_database(database):
+ global db
+ db = database
 router=APIRouter(prefix="/api/user",tags=["user"])
 COOKIE="cg_dashboard_session"
 THEMES=[
