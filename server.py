@@ -17,6 +17,7 @@ from pymongo import ReturnDocument
 from pydantic import BaseModel, Field
 from typing import Any
 import user_system
+from dashboard_storage import set_guild_fields, unset_guild_value
 
 MONGO_URI = os.getenv("MONGO_URI", "")
 CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "")
@@ -1086,12 +1087,14 @@ async def get_community_data(request: Request, guild_id: str):
 async def put_community_data(request: Request, guild_id: str):
     session, guild = await require_guild_access(request, guild_id)
     payload = await request.json()
+
     def channel_value(value):
         if value in (None, "", "null"):
             return None
         if not str(value).isdigit():
             raise HTTPException(422, "Channel ID must be numeric")
         return int(value)
+
     modlog_channel = channel_value(payload.get("modlog_channel_id"))
     starboard_channel = channel_value(payload.get("starboard_channel_id"))
     raid_threshold = max(6, min(int(payload.get("raid_threshold", 8)), 30))
@@ -1099,45 +1102,46 @@ async def put_community_data(request: Request, guild_id: str):
     raw_words = payload.get("automod_words", [])
     if not isinstance(raw_words, list) or len(raw_words) > 100:
         raise HTTPException(422, "Provide at most 100 filter terms")
+
     words = []
     for item in raw_words:
         normalized = normalize_safety_word(str(item)[:80])
         if len(normalized) >= 2 and normalized not in words:
             words.append(normalized)
-    async def read_kv(key):
-        doc = await db["kv_store"].find_one({"_id": key})
-        return doc.get("data", {}) if doc else {}
-    async def write_kv(key, data):
-        await db["kv_store"].update_one({"_id": key}, {"$set": {"data": data}}, upsert=True)
-    modlog = await read_kv("community_modlog")
+
+    collection = db["kv_store"]
     if modlog_channel:
-        modlog[guild_id] = {"channel_id": modlog_channel}
+        await set_guild_fields(collection, "community_modlog", guild_id, {
+            "channel_id": modlog_channel,
+        })
     else:
-        modlog.pop(guild_id, None)
-    await write_kv("community_modlog", modlog)
-    safety = await read_kv("server_safety_config")
-    old_safety = safety.get(guild_id, {})
-    safety[guild_id] = {
+        await unset_guild_value(collection, "community_modlog", guild_id)
+
+    await set_guild_fields(collection, "server_safety_config", guild_id, {
         "enabled": bool(payload.get("automod_enabled", False)),
         "words": words,
         "raid": {"enabled": bool(payload.get("raid_enabled", False)), "threshold": raid_threshold},
-    }
-    await write_kv("server_safety_config", safety)
-    starboard = await read_kv("community_starboard")
-    previous = starboard.get(guild_id, {})
-    if starboard_channel:
-        starboard[guild_id] = {"channel_id": starboard_channel, "threshold": star_threshold, "posted": previous.get("posted", {})}
-    else:
-        starboard.pop(guild_id, None)
-    await write_kv("community_starboard", starboard)
-    public_boards = await read_kv("community_public_leaderboards")
-    if bool(payload.get("public_leaderboard_enabled", False)):
-        public_boards[guild_id] = {"enabled": True, "updated_at": int(time.time()), "updated_by": str(session["user"]["id"])}
-    else:
-        public_boards.pop(guild_id, None)
-    await write_kv("community_public_leaderboards", public_boards)
-    return {"ok": True, "automod_words": words}
+    })
 
+    if starboard_channel:
+        # Update only the editable fields; preserve the bot-owned posted-message map.
+        await set_guild_fields(collection, "community_starboard", guild_id, {
+            "channel_id": starboard_channel,
+            "threshold": star_threshold,
+        })
+    else:
+        await unset_guild_value(collection, "community_starboard", guild_id)
+
+    if bool(payload.get("public_leaderboard_enabled", False)):
+        await set_guild_fields(collection, "community_public_leaderboards", guild_id, {
+            "enabled": True,
+            "updated_at": int(time.time()),
+            "updated_by": str(session["user"]["id"]),
+        })
+    else:
+        await unset_guild_value(collection, "community_public_leaderboards", guild_id)
+
+    return {"ok": True, "automod_words": words}
 
 @app.get("/api/public/servers/{guild_id}")
 async def public_server_leaderboard(guild_id: str):
