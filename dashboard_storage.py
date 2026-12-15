@@ -21,5 +21,4 @@ async def unset_guild_value(collection, key, guild_id):
     return await collection.update_one(
         {"_id": key},
         {"$unset": {f"data.{guild_id}": ""}},
-        upsert=True,
     )
