@@ -1,5 +1,10 @@
 """Regression tests for atomic guild-scoped key-value updates."""
 import asyncio
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from dashboard_storage import set_guild_fields, set_guild_value, unset_guild_value
 
 
