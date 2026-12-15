@@ -127,5 +127,36 @@ async function init(){try{const initialPage=location.hash.slice(1);if(pages[init
 async function logout(){try{await api("/logout",{method:"POST"});}finally{location.reload();}}
 async function save(){if(!state.guild||!state.config)return;const btn=$("saveBtn");btn.disabled=true;btn.textContent="جارٍ الحفظ...";try{await api("/guilds/"+encodeURIComponent(state.guild.id)+"/config",{method:"PUT",body:JSON.stringify({config:state.config,managed_sections:state.managed_sections})});state.dirty=false;notice("تم حفظ الإعدادات بنجاح.","ok");render();}catch(e){notice("لم يتم الحفظ: "+e.message,"error");}finally{btn.disabled=false;btn.textContent="حفظ التغييرات";}}
 $("saveBtn").onclick=save;$("loginBtn").onclick=$("loginBtn2").onclick=()=>location.href=API+"/auth/discord";
-document.querySelectorAll(".nav-item").forEach(b=>b.onclick=()=>navigatePage(b.dataset.page));const navSearch=$("navSearch");if(navSearch)navSearch.oninput=()=>{const q=navSearch.value.trim().toLocaleLowerCase("ar");document.querySelectorAll(".nav-item").forEach(item=>{item.hidden=!item.textContent.toLocaleLowerCase("ar").includes(q);});};
+document.querySelectorAll(".nav-item").forEach(b=>b.onclick=()=>navigatePage(b.dataset.page));const navSearch=$("navSearch");
+if(navSearch){
+ const nav=$("navSearch").closest(".side-nav");
+ const empty=document.createElement("div");
+ empty.className="nav-search-empty";
+ empty.hidden=true;
+ empty.textContent="مفيش قسم مطابق لبحثك. جرّب كلمة تانية.";
+ nav.appendChild(empty);
+ const searchTerms={
+  overview:"home الرئيسية dashboard",
+  appearance:"design theme color embed المظهر الرسائل",
+  commands:"command aliases prefix الأوامر الاختصارات",
+  welcome:"leave goodbye greeting ترحيب وداع",
+  tickets:"support faq transcript تذاكر دعم",
+  roles:"autorole role رتبة رتب تلقائية",
+  moderation:"modlog ban kick warn ادارة اشراف",
+  community:"levels xp leaderboard logs سجل مستويات مجتمع",
+  safety:"automod antiraid spam link protection حماية",
+  templates:"preset template gaming community education قوالب سيرفر"
+ };
+ navSearch.addEventListener("input",()=>{
+  const q=navSearch.value.trim().toLocaleLowerCase();
+  let visible=0;
+  document.querySelectorAll(".nav-item").forEach(item=>{
+   const key=item.dataset.page||"";
+   const haystack=(item.textContent+" "+key+" "+(searchTerms[key]||"")).toLocaleLowerCase();
+   item.hidden=!!q&&!haystack.includes(q);
+   if(!item.hidden)visible++;
+  });
+  empty.hidden=!q||visible>0;
+ });
+}
 init();
