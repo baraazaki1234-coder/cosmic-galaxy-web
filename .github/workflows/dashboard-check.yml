@@ -38,7 +38,9 @@ jobs:
         with:
           node-version: "20"
       - name: Check Python syntax
-        run: python -m py_compile server.py user_system.py
+        run: python -m py_compile server.py user_system.py dashboard_storage.py
+      - name: Test atomic guild-scoped storage updates
+        run: python tests/test_dashboard_storage_updates.py
       - name: Check JavaScript syntax
         run: |
           node --check dashboard.js
