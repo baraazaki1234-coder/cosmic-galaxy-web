@@ -17,7 +17,7 @@ from pymongo import ReturnDocument
 from pydantic import BaseModel, Field
 from typing import Any
 import user_system
-from dashboard_storage import set_guild_fields, set_guild_value, unset_guild_value
+from dashboard_storage import set_guild_fields, set_guild_value, unset_guild_value, grant_galaxies_atomically
 
 MONGO_URI = os.getenv("MONGO_URI", "")
 CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "")
@@ -1202,6 +1202,7 @@ async def admin_action(request: Request, payload: dict[str, Any]):
     if not target_id.isdigit() or not (17 <= len(target_id) <= 20):
         raise HTTPException(400, "Enter a valid Discord ID")
     now = int(time.time())
+    audit_written = False
     if action == "leave_server":
         if not BOT_TOKEN:
             raise HTTPException(503, "Bot token is not configured on the dashboard host")
@@ -1222,11 +1223,14 @@ async def admin_action(request: Request, payload: dict[str, Any]):
             raise HTTPException(400, "Amount must be a whole number")
         if not 1 <= amount <= 1000000000:
             raise HTTPException(400, "Amount must be between 1 and 1,000,000,000")
-        doc = await db["kv_store"].find_one({"_id": "galaxies"})
-        data = doc.get("data", {}) if doc and isinstance(doc.get("data"), dict) else {}
-        current = int(data.get(target_id, 0) or 0)
-        data[target_id] = current + amount
-        await db["kv_store"].update_one({"_id": "galaxies"}, {"$set": {"data": data}}, upsert=True)
+        audit_record = {
+            "admin_id": str(session["user"]["id"]), "action": action,
+            "target_id": target_id, "created_at": now,
+        }
+        await grant_galaxies_atomically(
+            db, mongo, target_id, amount, audit_record,
+        )
+        audit_written = True
     elif action in ("ban_user", "unban_user"):
         doc = await db["kv_store"].find_one({"_id": "blacklist"})
         data = doc.get("data", {}) if doc and isinstance(doc.get("data"), dict) else {}
@@ -1266,10 +1270,11 @@ async def admin_action(request: Request, payload: dict[str, Any]):
         await db["kv_store"].update_one({"_id": key}, {"$set": {"data": data}}, upsert=True)
     else:
         raise HTTPException(400, "Unknown admin action")
-    await db["admin_audit"].insert_one({
-        "admin_id": str(session["user"]["id"]), "action": action,
-        "target_id": target_id, "created_at": now
-    })
+    if not audit_written:
+        await db["admin_audit"].insert_one({
+            "admin_id": str(session["user"]["id"]), "action": action,
+            "target_id": target_id, "created_at": now
+        })
     return {"ok": True, "action": action, "target_id": target_id}
 
 @app.get("/api/admin/user/{user_id}")

@@ -31,3 +31,19 @@ async def unset_guild_value(collection, key, guild_id):
         {"_id": key},
         {"$unset": {f"data.{guild_id}": ""}},
     )
+
+
+async def grant_galaxies_atomically(database, client, user_id, amount, audit_record):
+    """Increment one wallet and append its audit row in one MongoDB transaction."""
+    async with await client.start_session() as session:
+        async with session.start_transaction():
+            await database["kv_store"].update_one(
+                {"_id": "galaxies"},
+                {"$inc": {f"data.{user_id}": int(amount)}},
+                upsert=True,
+                session=session,
+            )
+            await database["admin_audit"].insert_one(
+                audit_record,
+                session=session,
+            )
