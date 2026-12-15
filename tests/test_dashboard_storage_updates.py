@@ -29,7 +29,94 @@ class FakeCollection:
             target.pop(parts[-1], None)
 
 
+
+class FakeTransaction:
+    def __init__(self, database):
+        self.database = database
+        self.before_wallet = None
+        self.before_audit = None
+
+    async def __aenter__(self):
+        self.before_wallet = dict(self.database.wallet)
+        self.before_audit = list(self.database.audit)
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        if exc_type is not None:
+            self.database.wallet = self.before_wallet
+            self.database.audit = self.before_audit
+        return False
+
+
+class FakeSession:
+    def __init__(self, database):
+        self.database = database
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        return False
+
+    def start_transaction(self):
+        return FakeTransaction(self.database)
+
+
+class FakeClient:
+    def __init__(self, database):
+        self.database = database
+
+    async def start_session(self):
+        return FakeSession(self.database)
+
+
+class FakeDatabase:
+    def __init__(self):
+        self.wallet = {"100": 20}
+        self.audit = []
+        self.fail_audit = False
+
+    def __getitem__(self, name):
+        return self
+
+    async def update_one(self, query, update, upsert=False, session=None):
+        user_id, amount = next(iter(update["$inc"].items()))
+        key = user_id.split(".", 1)[1]
+        self.wallet[key] = self.wallet.get(key, 0) + amount
+
+    async def insert_one(self, record, session=None):
+        if self.fail_audit:
+            raise OSError("simulated audit insert failure")
+        self.audit.append(record)
+
+
+async def test_atomic_wallet_grant():
+    from dashboard_storage import grant_galaxies_atomically
+
+    database = FakeDatabase()
+    client = FakeClient(database)
+    record = {"action": "grant_galaxies", "target_id": "100"}
+    await grant_galaxies_atomically(database, client, "100", 30, record)
+    assert database.wallet["100"] == 50
+    assert database.audit == [record]
+
+    before_wallet = dict(database.wallet)
+    before_audit = list(database.audit)
+    database.fail_audit = True
+    try:
+        await grant_galaxies_atomically(
+            database, client, "100", 40,
+            {"action": "grant_galaxies", "target_id": "100"},
+        )
+    except OSError:
+        pass
+    else:
+        raise AssertionError("Audit failure should abort the transaction")
+    assert database.wallet == before_wallet
+    assert database.audit == before_audit
+
+
 async def main():
+    await test_atomic_wallet_grant()
     collection = FakeCollection()
     collection.documents["community_starboard"] = {
         "_id": "community_starboard",
