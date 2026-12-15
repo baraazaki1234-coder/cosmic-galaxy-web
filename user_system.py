@@ -1,7 +1,6 @@
-import os, re, time, secrets, hashlib
+import re, time, secrets, hashlib
 from urllib.parse import urlparse
 from fastapi import APIRouter, HTTPException, Request
-from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ReturnDocument
 
 # The main application injects its shared Motor database handle here.
