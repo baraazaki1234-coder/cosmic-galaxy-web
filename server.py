@@ -866,19 +866,20 @@ async def apply_server_template(request: Request, guild_id: str):
                 upsert=True,
             )
         if "levels" in sections:
-            doc = await db["kv_store"].find_one({"_id": "community_level_settings"}) or {}
-            data = copy.deepcopy(doc.get("data", {}))
-            data[str(guild_id)] = copy.deepcopy(preview["after"]["levels"])
-            await db["kv_store"].update_one({"_id": "community_level_settings"}, {"$set": {"data": data}}, upsert=True)
+            await set_guild_fields(
+                db["kv_store"], "community_level_settings", str(guild_id),
+                {"value": copy.deepcopy(preview["after"]["levels"])},
+            )
         if "moderation" in sections:
-            doc = await db["kv_store"].find_one({"_id": "community_modlog"}) or {}
-            data = copy.deepcopy(doc.get("data", {}))
             channel = preview["after"].get("community_modlog")
             if channel:
-                data[str(guild_id)] = channel
+                await set_guild_fields(
+                    db["kv_store"], "community_modlog", str(guild_id), channel,
+                )
             else:
-                data.pop(str(guild_id), None)
-            await db["kv_store"].update_one({"_id": "community_modlog"}, {"$set": {"data": data}}, upsert=True)
+                await unset_guild_value(
+                    db["kv_store"], "community_modlog", str(guild_id),
+                )
     except Exception as exc:
         # Best-effort immediate recovery if a multi-document write fails.
         await _restore_template_backup(backup)
@@ -924,13 +925,13 @@ async def _restore_template_backup(backup: dict):
         if section not in sections:
             continue
         saved = snapshot.get(section) if section == "levels" else snapshot.get("community_modlog")
-        doc = await db["kv_store"].find_one({"_id": key}) or {}
-        data = copy.deepcopy(doc.get("data", {}))
         if saved and saved.get("exists"):
-            data[guild_id] = copy.deepcopy(saved.get("value"))
+            await set_guild_fields(
+                db["kv_store"], key, guild_id,
+                {"value": copy.deepcopy(saved.get("value"))},
+            )
         else:
-            data.pop(guild_id, None)
-        await db["kv_store"].update_one({"_id": key}, {"$set": {"data": data}}, upsert=True)
+            await unset_guild_value(db["kv_store"], key, guild_id)
 
 
 @app.post("/api/guilds/{guild_id}/templates/rollback")
