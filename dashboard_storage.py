@@ -16,6 +16,15 @@ async def set_guild_fields(collection, key, guild_id, fields):
     )
 
 
+async def set_guild_value(collection, key, guild_id, value):
+    """Replace exactly one guild's value without reading/replacing other guilds."""
+    return await collection.update_one(
+        {"_id": key},
+        {"$set": {f"data.{guild_id}": value}},
+        upsert=True,
+    )
+
+
 async def unset_guild_value(collection, key, guild_id):
     """Remove one guild's value without reading/replacing the shared document."""
     return await collection.update_one(
